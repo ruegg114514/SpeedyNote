@@ -45,6 +45,7 @@
 #include <vector>
 
 #include "core/PalmRejectionSettings.h"
+#include "core/ViewportPerfSettings.h"
 
 // Android/iOS keyboard fix (BUG-A001)
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
@@ -172,6 +173,7 @@ ControlPanelDialog::ControlPanelDialog(MainWindow *mainWindow, QWidget *parent)
     createThemeTab();
     createLanguageTab();
     createStylusTab();
+    createPerformanceTab();
     createCacheTab();
     createAboutTab();
     
@@ -2169,10 +2171,48 @@ void ControlPanelDialog::createStylusTab() {
              &pr.tapDetectionEnabled, &pr.tapMaxDurationMs,
              50, 2000, 25, tr(" ms"), tr("最长点按："));
 
+    addSection(tr("滑动手感"));
+
+    QCheckBox *inertiaBox = new QCheckBox(tr("松手后继续滑行（惯性滚动）"), content);
+    inertiaBox->setChecked(pr.inertiaEnabled);
+    inertiaBox->setToolTip(tr(
+        "关闭后，手指一离开屏幕画面立刻停住，不再继续滑行。\n"
+        "如果你觉得滑动手感太“飘”，或者手搁在屏幕上不动时画面会自己轻微漂移，"
+        "可以关掉它。"));
+    layout->addWidget(inertiaBox);
+    connect(inertiaBox, &QCheckBox::toggled, this, [](bool on) {
+        PalmRejectionSettings::instance().inertiaEnabled = on;
+        PalmRejectionSettings::instance().save();
+    });
+
+    QHBoxLayout *deadZoneRow = new QHBoxLayout();
+    QLabel *deadZoneLabel = new QLabel(tr("手指静止抖动容差："), content);
+    deadZoneLabel->setMinimumWidth(150);
+    QSpinBox *deadZoneSpin = new QSpinBox(content);
+    deadZoneSpin->setRange(0, 100);
+    deadZoneSpin->setSingleStep(2);
+    deadZoneSpin->setSuffix(tr(" px"));
+    deadZoneSpin->setValue(pr.panDeadZonePx);
+    deadZoneSpin->setToolTip(tr(
+        "手指或手掌静止放在屏幕上时，触摸屏仍会报告一两像素的抖动，"
+        "以前这些抖动会让画面跟着轻微跳动。\n"
+        "设定容差后，手指移动不超过这么多像素之前画面完全不动"
+        "（超过后一次性补上，不会丢位移），期间也不会累积惯性速度。\n"
+        "0 = 关闭容差（旧行为），推荐 6~10。"));
+    deadZoneRow->addWidget(deadZoneLabel);
+    deadZoneRow->addWidget(deadZoneSpin);
+    deadZoneRow->addStretch();
+    layout->addLayout(deadZoneRow);
+    connect(deadZoneSpin, QOverload<int>::of(&QSpinBox::valueChanged), this,
+            [](int v) {
+        PalmRejectionSettings::instance().panDeadZonePx = v;
+        PalmRejectionSettings::instance().save();
+    });
+
     QPushButton *resetButton = new QPushButton(tr("恢复防误触默认值"), content);
     layout->addWidget(resetButton);
     connect(resetButton, &QPushButton::clicked, this,
-            [this, boxes, spins, flags, values]() {
+            [this, boxes, spins, flags, values, inertiaBox, deadZoneSpin]() {
         PalmRejectionSettings::instance().resetToDefaults();
         // The vectors alias the (now reset) settings, so reading through them
         // pushes the defaults back into the widgets.
@@ -2181,11 +2221,98 @@ void ControlPanelDialog::createStylusTab() {
             spins[i]->setEnabled(*flags[i]);
             spins[i]->setValue(*values[i]);
         }
+        // Rows built by hand (outside addGuard) push their defaults back here.
+        const PalmRejectionSettings& d = PalmRejectionSettings::instance();
+        inertiaBox->setChecked(d.inertiaEnabled);
+        deadZoneSpin->setValue(d.panDeadZonePx);
         if (mainWindowRef) mainWindowRef->applyPalmRejectionSettings();
     });
 
     layout->addStretch();
     tabWidget->addTab(stylusTab, tr("防误触"));
+}
+
+
+// ===== Performance =====
+//
+// One knob for now: the gesture snapshot resolution, backed by
+// ViewportPerfSettings. A pan/zoom frame must repaint the whole viewport, so
+// on low-spec devices the cap is per-frame memory traffic, not content
+// complexity; capturing the gesture snapshot at a fraction of the device
+// resolution cuts the read side of that traffic by the square of the factor,
+// at the cost of a softer image while the fingers move. The viewport reads
+// the value at gesture begin, so a change applies to the very next drag.
+
+void ControlPanelDialog::createPerformanceTab() {
+    perfTab = new QWidget(this);
+    QVBoxLayout *layout = new QVBoxLayout(perfTab);
+
+    ViewportPerfSettings& vp = ViewportPerfSettings::instance();
+
+    QLabel *intro = new QLabel(
+        tr("低配设备优化。滑动/缩放时每帧都要重写整屏像素，瓶颈在内存带宽；"
+           "把手势期间的画面快照降到更低的分辨率，可以直接减少每帧要搬运的像素，"
+           "帧率随之提高。代价是拖动中画面略模糊，松手后立即恢复清晰。改动立即生效。"),
+        perfTab);
+    intro->setWordWrap(true);
+    intro->setStyleSheet("color: gray; font-size: 10px;");
+    layout->addWidget(intro);
+
+    QHBoxLayout *row = new QHBoxLayout();
+    QLabel *label = new QLabel(tr("手势渲染精度："), perfTab);
+    label->setMinimumWidth(150);
+    QComboBox *combo = new QComboBox(perfTab);
+    combo->addItem(tr("100%（默认，最清晰）"), 100);
+    combo->addItem(tr("67%（略模糊，更流畅）"), 67);
+    combo->addItem(tr("50%（低配设备推荐）"), 50);
+    combo->setToolTip(tr("拖动手势期间画面快照的分辨率。数值越低，每帧要搬运的像素越少，"
+                         "帧率越高，代价是拖动中画面更模糊。"));
+    const int idx = combo->findData(vp.gestureFrameScalePercent);
+    combo->setCurrentIndex(idx >= 0 ? idx : 0);
+    row->addWidget(label);
+    row->addWidget(combo);
+    row->addStretch();
+    layout->addLayout(row);
+
+    QLabel *hint = new QLabel(
+        tr("提示：按 F10 打开性能 HUD，用 Pan 一行的 fps / paint 数值验证效果。"),
+        perfTab);
+    hint->setWordWrap(true);
+    hint->setStyleSheet("color: gray; font-size: 10px;");
+    layout->addWidget(hint);
+
+    connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            [combo](int index) {
+        ViewportPerfSettings& s = ViewportPerfSettings::instance();
+        s.gestureFrameScalePercent = combo->itemData(index).toInt();
+        s.save();
+        // No MainWindow hook needed: DocumentViewport reads the value each
+        // time a gesture begins.
+    });
+
+    // Low-spec pan strip: while the finger is moving, the band the shifted
+    // snapshot exposes is repainted with the page background layer only, so
+    // the incoming content still looks like a page (paper, PDF background,
+    // ruled lines) but has no ink for those frames. Drops the stroke-cache
+    // blit and the objects, which is the expensive part of that band.
+    QCheckBox *skipStripBox = new QCheckBox(
+        tr("拖动时新露出的边缘只画页面底纹（低配设备提速）"), perfTab);
+    skipStripBox->setChecked(vp.skipStripDuringPan);
+    skipStripBox->setToolTip(tr(
+        "手指拖动期间，画面移动后新露出来的那条边缘只画页面背景"
+        "（纸色、PDF/图片底、网格或横线），不画笔画和对象，松手瞬间一次性补全。"
+        "省掉的是这块区域里最贵的笔画层与对象渲染。\n"
+        "视觉上滑进来的仍然是一页纸（横线本连横线都在），只是拖动过程中暂时没有墨水。\n"
+        "惯性滑行阶段（手指已抬起）不受影响，照常完整渲染。"));
+    layout->addWidget(skipStripBox);
+    connect(skipStripBox, &QCheckBox::toggled, this, [](bool on) {
+        ViewportPerfSettings& s = ViewportPerfSettings::instance();
+        s.skipStripDuringPan = on;
+        s.save();
+    });
+
+    layout->addStretch();
+    tabWidget->addTab(perfTab, tr("性能"));
 }
 
 /*
