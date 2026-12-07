@@ -1097,6 +1097,37 @@ if(NOT ANDROID AND NOT IOS AND ENABLE_DEBUG_OUTPUT)
 endif()
 
 # ============================================================================
+# MicroTeX - LaTeX math rendering (thirdparty/microtex, MIT)
+# ============================================================================
+# Vendored as source (same approach as thirdparty/miniz): no pkg-config, no
+# system tinyxml2, identical build on every target. Only the Qt platform layer
+# is vendored; the cairo / GDI / skia back ends are not.
+file(GLOB_RECURSE MICROTEX_SOURCES "${CMAKE_SOURCE_DIR}/thirdparty/microtex/src/*.cpp")
+add_library(microtex STATIC
+    ${MICROTEX_SOURCES}
+    thirdparty/tinyxml2/tinyxml2.cpp
+)
+target_include_directories(microtex PUBLIC
+    "${CMAKE_SOURCE_DIR}/thirdparty/microtex/src"
+    "${CMAKE_SOURCE_DIR}/thirdparty/microtex/src/platform/qt"
+    "${CMAKE_SOURCE_DIR}/thirdparty/tinyxml2"
+)
+# BUILD_QT selects its Qt Graphics2D/Font back end (src/platform/qt).
+# NDEBUG keeps the vendored library out of its verbose/debug code paths in
+# Debug builds; the app's own debug flags are unaffected.
+target_compile_definitions(microtex PRIVATE BUILD_QT NDEBUG)
+set_target_properties(microtex PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON
+)
+target_link_libraries(microtex PUBLIC
+    Qt${QT_VERSION_MAJOR}::Core
+    Qt${QT_VERSION_MAJOR}::Gui
+    Qt${QT_VERSION_MAJOR}::Widgets
+)
+
+# ============================================================================
 # Main Application Sources
 # ============================================================================
 set(APP_SOURCES
@@ -1111,6 +1142,8 @@ set(APP_SOURCES
     source/ui/dialogs/ExportResultsDialog.cpp
     source/ui/dialogs/DocumentSettingsDialog.cpp
     source/text/MarkdownNoteEntry.cpp
+    source/text/MathRenderer.cpp
+    source/text/MarkdownMath.cpp
     source/ui/MarkdownNotesSidebar.cpp
         ${CORE_SOURCES}
     ${OBJECT_SOURCES}
@@ -1222,6 +1255,9 @@ elseif(IOS)
 else()
     add_executable(speedynote ${APP_SOURCES})
 endif()
+
+# LaTeX math rendering for Markdown notes and text boxes.
+target_link_libraries(speedynote PRIVATE microtex)
 
 # ============================================================================
 # Version Defines (single source of truth: project(VERSION ...) above)

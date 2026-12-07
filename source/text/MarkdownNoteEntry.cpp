@@ -1,4 +1,5 @@
 #include "MarkdownNoteEntry.h"
+#include "MarkdownMath.h"
 #include "../../markdown/qmarkdowntextedit.h"
 #include <QTextDocument>
 #include <QApplication>
@@ -266,7 +267,15 @@ void MarkdownNoteEntry::updatePreview() {
         previewBrowser->setHtml(
             QStringLiteral("<i style='color:gray'>") + tr("(empty note)") + QStringLiteral("</i>"));
     } else {
-        previewBrowser->document()->setMarkdown(noteData.content);
+        // Math ($...$ / $$...$$) is not part of Qt's Markdown dialect, so the
+        // source is placeholderized first and the tokens are swapped for
+        // MicroTeX-rendered images afterwards.
+        MarkdownMath::Options options;
+        options.fontPx = 13;  // matches the preview stylesheet below
+        options.color = isDarkMode ? QColor("#e6e6e6") : QColor("#1d2939");
+        options.dpr = previewBrowser->devicePixelRatioF();
+        MarkdownMath::renderIntoDocument(previewBrowser->document(),
+                                         noteData.content, options);
     }
     adjustPreviewHeight();
 }

@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeedyNote · AI 问答面板 Demo</title>
+<style>
+  :root{
+    --teal:#12b3ad;
+    --teal-dark:#0e968f;
+    --ink:#1f2937;
+    --muted:#6b7280;
+    --line:#e5e7eb;
+    --panel:#f7f8f8;
+    --user:#eef6f6;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    color:var(--ink); background:#dfe3e4; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font-family:inherit; cursor:pointer; border:none; background:none; color:inherit}
+  .hidden{display:none !important}
+
+  .app{display:flex; flex-direction:column; height:100vh; min-height:560px}
+  .titlebar{
+    height:30px; display:flex; align-items:center; justify-content:center;
+    background:var(--teal); color:#fff; font-size:12px; letter-spacing:.4px;
+    border-bottom:1px solid rgba(0,0,0,.12); position:relative; z-index:6;
+  }
+  .titlebar .win{position:absolute; right:12px; display:flex; gap:14px; font-size:12px; opacity:.9}
+
+  .topbar{
+    height:52px; background:var(--teal); display:flex; align-items:center;
+    gap:6px; padding:0 10px; color:#fff; box-shadow:0 1px 3px rgba(0,0,0,.18);
+    position:relative; z-index:5;
+  }
+  .tb-icon{
+    width:32px;height:32px;border-radius:8px;display:grid;place-items:center;
+    font-size:16px; opacity:.92;
+  }
+  .tb-icon:hover{background:rgba(255,255,255,.16)}
+  .tb-icon.active{background:rgba(255,255,255,.24)}
+  .tb-icon.shot-top{background:rgba(255,255,255,.2); box-shadow:0 0 0 1px rgba(255,255,255,.45) inset}
+  .tb-icon.shot-top:hover{background:rgba(255,255,255,.32)}
+
+  .doc-trigger{
+    flex:1; display:flex; align-items:center; justify-content:center; gap:6px;
+    height:34px; border-radius:9px; font-size:13px; font-weight:600; letter-spacing:.4px;
+  }
+  .doc-trigger:hover{background:rgba(255,255,255,.14)}
+  .doc-trigger .name{max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .doc-trigger .caret{font-size:10px; opacity:.8}
+  .tb-right{display:flex; gap:2px}
+  .tool-group{display:flex; align-items:center; gap:2px; background:rgba(255,255,255,.14);
+    border-radius:10px; padding:2px 4px; margin-right:4px}
+  .swatch{width:18px;height:18px;border-radius:50%;border:2px solid rgba(255,255,255,.85)}
+  .sep{width:1px;height:22px;background:rgba(255,255,255,.28);margin:0 4px}
+
+  /* 文档切换 */
+  .doc-pop{
+    position:absolute; z-index:40; top:88px; left:50%; transform:translateX(-50%);
+    width:300px; background:#fff; border:1px solid var(--line); border-radius:12px;
+    box-shadow:0 16px 40px rgba(0,0,0,.22); padding:8px; display:none;
+  }
+  .doc-pop.on{display:block}
+  .doc-pop .cap{font-size:10.5px; color:#9aa3a3; padding:4px 8px 6px}
+  .doc-item{display:flex; align-items:center; gap:8px; padding:8px; border-radius:8px; cursor:pointer}
+  .doc-item:hover{background:#f2f5f5}
+  .doc-item.on{background:#e7f5f4}
+  .doc-item .ico{width:22px;height:26px;border-radius:4px;background:#e8eeee;display:grid;place-items:center;
+    font-size:10px; color:#5b7a7a; font-weight:700}
+  .doc-item .body{flex:1; min-width:0}
+  .doc-item .t{font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .doc-item .m{font-size:10.5px; color:#9aa3a3; margin-top:2px}
+
+  .content{flex:1; display:flex; min-height:0; background:#d8dcdd}
+  .canvas-wrap{
+    flex:1; min-width:0; position:relative; padding:14px;
+    display:flex; align-items:stretch; justify-content:center; overflow:hidden; background:#ced3d4;
+  }
+  .page{
+    position:relative; flex:1; background:#fff; border-radius:2px;
+    box-shadow:0 6px 22px rgba(0,0,0,.22); overflow:hidden;
+  }
+  .page canvas{display:block; width:100%; height:100%}
+
+  .divider{width:4px; cursor:col-resize; background:transparent; flex:0 0 4px; position:relative; z-index:4}
+  .divider:hover{background:rgba(18,179,173,.55)}
+
+  .sidebar{
+    width:var(--sidebar-w); flex:0 0 var(--sidebar-w); background:var(--panel);
+    display:flex; flex-direction:column; min-height:0; border-left:1px solid #d7dbdb;
+  }
+  .mode-switch{display:flex; gap:6px; padding:10px 10px 8px}
+  .mode-btn{
+    flex:1; height:32px; border-radius:9px; font-size:13px; color:#374151;
+    background:#eceeee; transition:.15s; font-weight:500;
+  }
+  .mode-btn:hover{background:#e2e5e5}
+  .mode-btn.on{background:var(--teal); color:#fff; box-shadow:0 1px 3px rgba(18,179,173,.45)}
+  .pages{flex:1; min-height:0; position:relative}
+  .page-panel{position:absolute; inset:0; display:none; flex-direction:column; min-height:0}
+  .page-panel.on{display:flex}
+
+  .empty{padding:44px 22px; text-align:center; color:#9aa3a3; font-size:13px; line-height:1.9}
+  .empty .sub{font-size:11.5px}
+
+  /* 随记 */
+  .memo-head{display:flex; align-items:center; justify-content:space-between; padding:2px 12px 8px;
+    font-size:12px; color:var(--muted)}
+  .memo-head b{font-weight:600; color:#374151; font-size:12.5px}
+  .memo-head .hint{font-size:10.5px; color:#a3adad}
+  .memo-grid{padding:0 12px 14px; overflow:auto; display:grid;
+    grid-template-columns:1fr 1fr; gap:10px; align-content:start}
+  .memo-card{background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden;
+    box-shadow:0 1px 2px rgba(0,0,0,.05)}
+  .memo-card img{display:block; width:100%; height:86px; object-fit:cover; background:#f2f4f4; cursor:zoom-in}
+  .memo-card .cap{padding:6px 8px; font-size:11.5px; color:#4b5563; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+
+  /* 笔记（Markdown） */
+  .note-head{display:flex; align-items:center; justify-content:space-between; padding:2px 12px 8px;
+    font-size:12px; color:var(--muted)}
+  .note-head b{font-weight:600; color:#374151; font-size:12.5px}
+  .note-list{padding:0 12px 14px; overflow:auto; display:flex; flex-direction:column; gap:9px}
+  .note-card{background:#fff; border:1px solid var(--line); border-radius:10px; padding:9px 11px;
+    cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.04); transition:.15s}
+  .note-card:hover{border-color:#bfe3e0; box-shadow:0 3px 10px rgba(18,179,173,.12)}
+  .note-card .t{font-size:12.5px; font-weight:600; color:#1f2937; margin-bottom:3px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .note-card .b{font-size:11.5px; color:#6b7280; line-height:1.6; max-height:44px; overflow:hidden}
+  .note-card .m{font-size:10.5px; color:#a3adad; margin-top:6px; display:flex; gap:6px; align-items:center}
+  .note-card .tag{background:#e7f5f4; color:#0e7f7a; border-radius:4px; padding:0 4px; font-size:9.5px}
+
+  /* AI 头 */
+  .ai-head{display:flex; gap:6px; align-items:center; padding:2px 10px 8px; position:relative}
+  .conv-trigger{
+    flex:1; min-width:0; height:32px; border-radius:9px; background:#fff; border:1px solid var(--line);
+    display:flex; align-items:center; gap:6px; padding:0 10px; font-size:12.5px; color:#374151;
+  }
+  .conv-trigger .t{flex:1; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .conv-trigger .caret{color:#9aa3a3; font-size:10px}
+  .pill-btn{width:32px;height:32px;border-radius:9px;background:#fff;border:1px solid var(--line);
+    font-size:16px; color:#4b5563; display:grid; place-items:center}
+  .pill-btn:hover{background:#eef1f1}
+
+  .conv-pop{
+    position:absolute; z-index:20; right:10px; left:10px; top:44px;
+    background:#fff; border:1px solid var(--line); border-radius:12px;
+    box-shadow:0 14px 34px rgba(0,0,0,.18); padding:8px; display:none;
+  }
+  .conv-pop.on{display:block}
+  .conv-search{width:100%; height:30px; border-radius:8px; border:1px solid var(--line);
+    padding:0 9px; font-size:12px; outline:none; margin-bottom:6px}
+  .conv-search:focus{border-color:var(--teal)}
+  .conv-list{max-height:300px; overflow:auto}
+  .conv-group{font-size:10px; color:#9aa3a3; padding:6px 8px 4px; display:flex; align-items:center; gap:5px}
+  .conv-group::before{content:""; width:5px;height:5px;border-radius:50%;background:#c7d1d1}
+  .conv-item{display:flex; align-items:center; gap:6px; padding:7px 8px; border-radius:8px; cursor:pointer}
+  .conv-item:hover{background:#f2f5f5}
+  .conv-item.on{background:#e7f5f4}
+  .conv-item .body{flex:1; min-width:0}
+  .conv-item .name{font-size:12.5px; color:#1f2937; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .conv-item .name input{width:100%; font-size:12.5px; border:1px solid var(--teal); border-radius:5px;
+    padding:1px 4px; outline:none; font-family:inherit}
+  .conv-item .meta{font-size:10.5px; color:#9aa3a3; margin-top:2px; display:flex; gap:5px}
+  .conv-item .doc{color:#7a8a8a; background:#f0f3f3; border-radius:4px; padding:0 4px; font-size:9.5px}
+  .conv-item .del{width:22px;height:22px;border-radius:6px;color:#9aa3a3;font-size:13px;flex:0 0 auto}
+  .conv-item .del:hover{background:#fdecec; color:#dc2626}
+  .conv-empty{padding:18px; text-align:center; color:#9aa3a3; font-size:12px}
+
+  /* 消息 */
+  .msg-scroll{flex:1; min-height:0; overflow-y:auto; padding:4px 12px 10px; scroll-behavior:smooth}
+  .msg{margin-bottom:12px}
+  .msg-role{font-size:11px; color:#8b9494; margin:0 2px 4px; display:flex; gap:6px; align-items:center}
+  .msg-role .dot{width:6px;height:6px;border-radius:50%;background:var(--teal)}
+  .msg.ai .msg-role .dot{background:#94a3b8}
+  .msg-body{
+    background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 12px;
+    font-size:13px; line-height:1.72; word-break:break-word; overflow-wrap:anywhere;
+  }
+  .msg.user .msg-body{background:var(--user); border-color:#d5e9e7}
+  .msg-body:empty{display:none}
+  .msg-body strong{color:#0f172a}
+  .msg-body code{background:#eef2f2; padding:1px 5px; border-radius:4px; font-size:12px;
+    font-family:ui-monospace,Consolas,monospace}
+  .msg-body pre{background:#0f172a; color:#e2e8f0; padding:9px 11px; border-radius:8px;
+    overflow:auto; font-size:11.5px; line-height:1.6}
+  .msg-body pre code{background:none; padding:0; color:inherit; font-size:inherit}
+  .msg-body .li{margin:1px 0}
+  .msg-body .quote{border-left:3px solid #cbd5e1; padding-left:8px; color:#475569; margin:4px 0}
+  .msg-imgs{display:flex; flex-wrap:wrap; gap:6px}
+  .msg-imgs:not(:empty){margin-bottom:8px}
+  .msg-imgs img{width:84px; height:84px; object-fit:cover; border-radius:8px; border:1px solid #cfd8d8;
+    cursor:zoom-in; background:#fff}
+  .msg.user .msg-imgs img{width:150px; height:auto; max-height:170px; object-fit:contain; background:#fff}
+  .msg-foot{display:flex; gap:8px; margin-top:6px; font-size:11px; color:#9aa3a3; align-items:center}
+  .msg-foot button{font-size:11px; color:#5b8d88; padding:2px 6px; border-radius:5px}
+  .msg-foot button:hover{background:#e7f5f4}
+  .typing{display:inline-block; width:6px; height:13px; background:var(--teal); vertical-align:-2px;
+    margin-left:1px; animation:blink 1s steps(2) infinite}
+  @keyframes blink{50%{opacity:0}}
+
+  /* 输入区 */
+  .composer{border-top:1px solid #dfe3e3; background:#f1f4f4; padding:8px 10px 9px}
+  .input-row{display:flex; gap:7px; align-items:flex-end}
+  .input-box{flex:1; min-width:0; background:#fff; border:1px solid #ccd6d6; border-radius:11px;
+    padding:7px 10px; transition:border-color .15s, box-shadow .15s}
+  .input-box:focus-within{border-color:var(--teal); box-shadow:0 0 0 3px rgba(18,179,173,.13)}
+  #input{width:100%; border:none; outline:none; resize:none; font-size:13px; line-height:1.6;
+    max-height:120px; min-height:22px; background:transparent; font-family:inherit; color:var(--ink)}
+  #input::placeholder{color:#a6afaf}
+  .composer-actions{display:flex; gap:5px; flex:0 0 auto}
+  .act{width:34px;height:34px;border-radius:10px;background:#fff;border:1px solid #ccd6d6;
+    display:grid; place-items:center; font-size:15px; color:#4b5563; position:relative}
+  .act:hover{background:#f4f7f7; border-color:#b9c6c6}
+  .act.on{background:#e2f3f1; border-color:var(--teal); color:var(--teal-dark)}
+  .send{padding:0 14px; height:34px; border-radius:10px; background:var(--teal); color:#fff;
+    font-size:13px; font-weight:600; display:grid; place-items:center; min-width:62px;
+    transition:.15s; box-shadow:0 1px 4px rgba(18,179,173,.4)}
+  .send:hover{background:var(--teal-dark)}
+  .send:disabled{background:#c3cccc; box-shadow:none}
+  .send.stop{background:#e05b5b; box-shadow:0 1px 4px rgba(224,91,91,.4)}
+  .status-row{display:flex; align-items:center; gap:6px; padding:6px 2px 0; font-size:10.5px; color:#98a2a2}
+  .status-row .model{color:#6b7b7b}
+  .status-row .spacer{flex:1}
+
+  /* 截图 */
+  .shot-overlay{position:absolute; inset:0; z-index:30; cursor:crosshair; user-select:none}
+  .shot-overlay img{width:100%; height:100%; display:block; pointer-events:none}
+  .shot-sel{position:absolute; border:1.5px dashed #fff; box-shadow:0 0 0 9999px rgba(15,23,42,.42);
+    pointer-events:none}
+  .shot-hint{position:absolute; top:10px; left:50%; transform:translateX(-50%);
+    background:rgba(15,23,42,.78); color:#fff; font-size:11.5px; padding:5px 11px; border-radius:20px;
+    pointer-events:none; white-space:nowrap}
+  .shot-actions{position:absolute; left:0; right:0; bottom:14px; display:flex; flex-wrap:wrap;
+    gap:8px; justify-content:center; padding:0 12px}
+  .shot-btn{height:38px; padding:0 14px; border-radius:9px; font-size:12.5px; font-weight:600;
+    color:#fff; background:#4b5563; box-shadow:0 3px 10px rgba(0,0,0,.28); white-space:nowrap}
+  .shot-btn:disabled{opacity:.45}
+  .shot-btn.confirm{background:#0a7fd0}
+  .shot-btn.keep{background:#2e7d32}
+  .shot-btn.cut{background:#b35900}
+  .shot-btn.ai{background:#0e968f; display:flex; align-items:center; gap:5px}
+  .shot-btn.cancel{background:rgba(75,85,99,.92)}
+
+  /* 图片 / 笔记预览 */
+  .viewer{position:fixed; inset:0; z-index:60; background:rgba(10,15,20,.82);
+    display:none; align-items:center; justify-content:center; padding:40px}
+  .viewer.on{display:flex}
+  .viewer img{max-width:92%; max-height:88%; border-radius:6px; box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .viewer .sheet{background:#fff; border-radius:12px; width:min(620px,92vw); max-height:86vh;
+    overflow:auto; padding:22px 26px; box-shadow:0 24px 70px rgba(0,0,0,.5)}
+  .viewer .sheet h3{margin:0 0 4px; font-size:15px}
+  .viewer .sheet .meta{font-size:11px; color:#9aa3a3; margin-bottom:14px}
+  .viewer .sheet .md{font-size:13.5px; line-height:1.8; color:#1f2937}
+  .viewer .sheet .md pre{background:#0f172a;color:#e2e8f0;padding:10px 12px;border-radius:8px;
+    overflow:auto;font-size:12px}
+  .viewer .sheet .md code{background:#eef2f2;padding:1px 5px;border-radius:4px;font-size:12px}
+  .viewer .sheet .md .li{margin:2px 0}
+  .viewer .sheet .md .quote{border-left:3px solid #cbd5e1;padding-left:8px;color:#475569;margin:6px 0}
+  .viewer .close{position:absolute; top:16px; right:20px; color:#fff; font-size:26px; opacity:.8}
+
+  .toast{position:fixed; left:50%; bottom:26px; transform:translate(-50%,20px); z-index:70;
+    background:rgba(15,23,42,.9); color:#fff; font-size:12.5px; padding:9px 16px; border-radius:10px;
+    opacity:0; pointer-events:none; transition:.25s; max-width:70vw; text-align:center}
+  .toast.on{opacity:1; transform:translate(-50%,0)}
+
+  .coach{position:fixed; left:16px; bottom:16px; z-index:50; width:272px;
+    background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 12px;
+    box-shadow:0 10px 30px rgba(0,0,0,.16); font-size:11.5px; color:#4b5563; line-height:1.75}
+  .coach h4{margin:0 0 4px; font-size:12px; color:#111827; display:flex; align-items:center; gap:6px}
+  .coach h4 span{width:7px;height:7px;border-radius:50%;background:var(--teal)}
+  .coach ol{margin:0; padding-left:16px}
+  .coach kbd{font-size:10.5px; background:#eef2f2; border:1px solid #dde4e4; border-bottom-width:2px;
+    border-radius:4px; padding:0 4px; font-family:inherit}
+  .coach .coach-x{position:absolute; right:8px; top:6px; color:#9aa3a3; font-size:13px}
+
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:#c7d1d1; border-radius:6px; border:2px solid transparent; background-clip:content-box}
+  ::-webkit-scrollbar-thumb:hover{background:#aab7b7; background-clip:content-box}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="titlebar">
+    高等数学 · 第 3 章 — SpeedyNote
+    <div class="win"><span>—</span><span>□</span><span>✕</span></div>
+  </div>
+
+  <div class="topbar">
+    <button class="tb-icon" title="返回">←</button>
+    <button class="tb-icon" title="全屏">▭</button>
+    <button class="tb-icon" title="保存">💾</button>
+    <button class="tb-icon" title="新建">＋</button>
+    <div class="sep"></div>
+    <div class="tool-group">
+      <button class="tb-icon active" title="钢笔">🖊</button>
+      <span class="swatch" style="background:#dc2626"></span>
+      <span class="swatch" style="background:#2563eb"></span>
+      <span class="swatch" style="background:#111827"></span>
+    </div>
+    <button class="tb-icon shot-top" id="toolShot" title="截取屏幕区域（点这里开始演示）">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+        <path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.7l1.2-2h7.2l1.2 2h1.7A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/>
+        <circle cx="12" cy="12.4" r="3.3"/>
+      </svg>
+    </button>
+    <span class="tb-icon" title="橡皮">🩹</span>
+    <span class="tb-icon" title="直线">／</span>
+    <div class="sep"></div>
+    <span class="tb-icon" title="套索">◯</span>
+    <span class="tb-icon" title="文本">T</span>
+    <span class="tb-icon" title="撤销">↶</span>
+
+    <button class="doc-trigger" id="docTrigger" title="切换文档（会话跟着文档走）">
+      <span class="name" id="docName">高等数学 · 第 3 章.pdf</span>
+      <span class="caret">▾</span>
+    </button>
+
+    <div class="tb-right">
+      <span class="tb-icon" title="导出">⬒</span>
+      <button class="tb-icon" id="toolSidebar" title="打开 / 关闭侧栏">▤</button>
+      <span class="tb-icon" title="设置">⋯</span>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="canvas-wrap">
+      <div class="page" id="page">
+        <canvas id="pageCanvas"></canvas>
+      </div>
+    </div>
+
+    <div class="divider hidden" id="divider" title="拖动调整侧栏宽度"></div>
+
+    <aside class="sidebar hidden" id="sidebar">
+      <div class="mode-switch">
+        <button class="mode-btn" data-mode="memos">随记</button>
+        <button class="mode-btn" data-mode="notes">笔记</button>
+        <button class="mode-btn on" data-mode="ai">AI</button>
+      </div>
+
+      <div class="pages">
+        <!-- 随记：只放截图 -->
+        <section class="page-panel" data-panel="memos">
+          <div class="memo-head"><b>随记 <span id="memoCount">(0)</span></b>
+            <span class="hint">截图专用</span></div>
+          <div class="memo-grid" id="memoGrid"></div>
+          <div class="empty" id="memoEmpty">还没有随记<br><span class="sub">截图确认时选「随记（剪下）」会出现在这里</span></div>
+        </section>
+
+        <!-- 笔记：Markdown -->
+        <section class="page-panel" data-panel="notes">
+          <div class="note-head"><b>笔记 <span id="noteCount">(0)</span></b>
+            <span class="hint">Markdown</span></div>
+          <div class="note-list" id="noteList"></div>
+          <div class="empty" id="noteEmpty">这一页还没有笔记<br><span class="sub">AI 回答点「存为笔记」会写到这里</span></div>
+        </section>
+
+        <!-- AI -->
+        <section class="page-panel on" data-panel="ai">
+          <div class="ai-head">
+            <button class="conv-trigger" id="convTrigger">
+              <span class="t" id="convTitle">新会话</span><span class="caret">▾</span>
+            </button>
+            <button class="pill-btn" id="newConvBtn" title="新建会话">＋</button>
+
+            <div class="conv-pop" id="convPop">
+              <input class="conv-search" id="convSearch" placeholder="搜索会话…">
+              <div class="conv-list" id="convList"></div>
+            </div>
+          </div>
+
+          <div class="msg-scroll" id="msgScroll"></div>
+
+          <div class="composer">
+            <div class="input-row">
+              <div class="input-box">
+                <textarea id="input" rows="1" placeholder="问点什么，或先截图…"></textarea>
+              </div>
+              <div class="composer-actions">
+                <button class="act" id="actShot" title="截图并直接发送给 AI">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                    <path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.7l1.2-2h7.2l1.2 2h1.7A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/>
+                    <circle cx="12" cy="12.4" r="3.3"/>
+                  </svg>
+                </button>
+                <button class="send" id="sendBtn" disabled>发送</button>
+              </div>
+            </div>
+
+            <div class="status-row">
+              <span class="model" id="statusModel">未配置模型 · 演示模式</span>
+              <span class="spacer"></span>
+              <span id="statusTip">Enter 发送 · Shift+Enter 换行</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- 文档切换 -->
+<div class="doc-pop" id="docPop">
+  <div class="cap">会话按文档归属，切换文档会切到它的会话</div>
+  <div id="docList"></div>
+</div>
+
+<div class="viewer" id="viewer"><span class="close">✕</span><div id="viewerBody"></div></div>
+<div class="toast" id="toast"></div>
+
+<div class="coach" id="coach">
+  <button class="coach-x" id="coachClose">✕</button>
+  <h4><span></span>演示步骤</h4>
+  <ol>
+    <li>点顶栏 <kbd>📷</kbd>，在纸上拖框</li>
+    <li>点 <b>发送给 AI</b> —— 侧栏会自动打开并<b>直接提问</b></li>
+    <li>接着打字追问，或点 <kbd>＋</kbd> 新建会话</li>
+    <li>点会话标题 ▾：会话按文档分组</li>
+    <li>点顶栏文档名 ▾ 换一份 PDF 试试</li>
+  </ol>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const pad2 = n => String(n).padStart(2, '0');
+  const clock = () => { const d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('on'), 1900);
+  }
+
+  // ======================= 主画布 =======================
+  const pageCanvas = $('#pageCanvas');
+  const pctx = pageCanvas.getContext('2d');
+
+  function fitCanvas(canvas, ctx) {
+    const box = canvas.parentElement.getBoundingClientRect();
+    const w = Math.max(120, Math.round(box.width));
+    const h = Math.max(120, Math.round(box.height));
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { w, h };
+  }
+
+  function handLine(ctx, x, y, w, amp, seed, color, width) {
+    ctx.save();
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i <= 26; i++) {
+      const t = i / 26;
+      const px = x + t * w + Math.sin(t * 9 + seed) * 1.6;
+      const py = y + Math.sin(t * 13 + seed * 2) * amp + Math.sin(t * 3.1 + seed) * amp * 0.7;
+      i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.stroke(); ctx.restore();
+  }
+
+  function drawPage() {
+    const { w, h } = fitCanvas(pageCanvas, pctx);
+    pctx.clearRect(0, 0, w, h);
+    pctx.fillStyle = '#fff'; pctx.fillRect(0, 0, w, h);
+
+    const step = 36;
+    pctx.strokeStyle = '#e6eaea'; pctx.lineWidth = 1; pctx.beginPath();
+    for (let x = step; x < w; x += step) { pctx.moveTo(x + .5, 0); pctx.lineTo(x + .5, h); }
+    for (let y = step; y < h; y += step) { pctx.moveTo(0, y + .5); pctx.lineTo(w, y + .5); }
+    pctx.stroke();
+    pctx.strokeStyle = '#f0d9d9'; pctx.beginPath(); pctx.moveTo(96.5, 0); pctx.lineTo(96.5, h); pctx.stroke();
+
+    pctx.fillStyle = '#111827';
+    pctx.font = '600 21px "Microsoft YaHei", sans-serif';
+    pctx.fillText('第 3 章  一元二次与配方', 118, 86);
+
+    pctx.fillStyle = '#1d4ed8';
+    pctx.font = 'italic 27px Cambria, "Times New Roman", serif';
+    pctx.fillText('f(x) = x² + 2x + 1', 120, 176);
+
+    pctx.fillStyle = '#1f2937';
+    pctx.font = '15px "Microsoft YaHei", sans-serif';
+    pctx.fillText('① 判别式  Δ = b² − 4ac = 4 − 4 = 0', 120, 214);
+    pctx.fillText('② 因此有两个相等实根：x₁ = x₂ = −1', 120, 244);
+    pctx.fillText('③ 配方后看出顶点在 (−1, 0)', 120, 274);
+
+    handLine(pctx, 120, 322, 300, 3.4, 1.2, '#1d4ed8', 2.1);
+    handLine(pctx, 120, 348, 240, 2.6, 2.7, '#1d4ed8', 2.1);
+    handLine(pctx, 430, 322, 110, 2.0, 4.1, '#b91c1c', 2.3);
+
+    pctx.strokeStyle = '#dc2626'; pctx.lineWidth = 2.2; pctx.beginPath();
+    pctx.ellipse(268, 166, 168, 34, -0.02, 0, Math.PI * 2); pctx.stroke();
+
+    pctx.strokeStyle = '#b91c1c'; pctx.lineWidth = 2; pctx.beginPath();
+    pctx.moveTo(452, 142); pctx.lineTo(500, 116);
+    pctx.moveTo(500, 116); pctx.lineTo(487, 118);
+    pctx.moveTo(500, 116); pctx.lineTo(496, 129);
+    pctx.stroke();
+    pctx.fillStyle = '#b91c1c';
+    pctx.font = '600 22px "Microsoft YaHei", sans-serif';
+    pctx.fillText('?', 512, 114);
+
+    pctx.fillStyle = '#94a3b8';
+    pctx.font = '12px "Microsoft YaHei", sans-serif';
+    pctx.fillText('（演示画布：截图会真的从这张画布上裁下来；空白处写的东西也会被截进去）', 118, h - 34);
+  }
+
+  // ======================= 文档 =======================
+  const docs = [
+    { id: 'd1', name: '高等数学 · 第 3 章.pdf', pages: 42 },
+    { id: 'd2', name: '物理笔记 · 力与运动.pdf', pages: 18 }
+  ];
+
+  // ======================= 状态 =======================
+  const state = {
+    mode: 'ai',
+    docId: 'd1',
+    sidebarOpen: false,
+    memos: [],
+    notes: [],
+    convs: [],
+    currentId: null,
+    streaming: false,
+    streamTimer: null,
+  };
+
+  let convSeq = 1;
+  function makeConv(docId, title, seedMessages) {
+    return {
+      id: 'c' + (convSeq++) + '_' + Date.now().toString(36),
+      title: title || '新会话',
+      docId,
+      messages: seedMessages || [],
+      updated: Date.now()
+    };
+  }
+
+  // 初始：当前文档一条空会话；另一份 PDF 一条历史会话（演示分组）
+  state.convs.push(makeConv('d1', '新会话'));
+  const other = makeConv('d2', '受力分析那道题', [
+    { role: 'user', text: '这段受力分析对吗？', images: [], time: '20:12' },
+    { role: 'ai', text: '基本正确。补充一点：**摩擦力方向总是与相对运动趋势相反**，你画的箭头方向没问题，但漏了支持力 N 与重力 G 的夹角关系。\n\n- 斜面倾角 θ 时 N = mg·cosθ\n- 沿斜面方向 mg·sinθ − f = ma', images: [], time: '20:12' }
+  ]);
+  other.updated = Date.now() - 26 * 3600 * 1000;
+  state.convs.push(other);
+  state.currentId = state.convs[0].id;
+
+  const currentDoc = () => docs.find(d => d.id === state.docId) || docs[0];
+  const currentConv = () => state.convs.find(c => c.id === state.currentId) || state.convs[0];
+  const convsForDoc = docId => state.convs.filter(c => c.docId === docId)
+    .sort((a, b) => b.updated - a.updated);
+
+  // ======================= 侧栏开关 =======================
+  const sidebar = $('#sidebar');
+  const divider = $('#divider');
+
+  function setSidebarOpen(open, mode) {
+    state.sidebarOpen = open;
+    sidebar.classList.toggle('hidden', !open);
+    divider.classList.toggle('hidden', !open);
+    $('#toolSidebar').classList.toggle('active', open);
+    if (open) {
+      if (mode) setMode(mode);
+      else setMode(state.mode);
+    }
+    requestAnimationFrame(() => drawPage());
+  }
+
+  $('#toolSidebar').addEventListener('click', () => {
+    setSidebarOpen(!state.sidebarOpen);
+  });
+
+  // ======================= 模式切换 =======================
+  function setMode(mode) {
+    state.mode = mode;
+    $$('.mode-btn').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+    $$('.page-panel').forEach(p => p.classList.toggle('on', p.dataset.panel === mode));
+    if (mode === 'ai') renderMessages();
+  }
+  $$('.mode-btn').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+  // ======================= 随记（只放截图） =======================
+  function renderMemos() {
+    const grid = $('#memoGrid');
+    $('#memoCount').textContent = '(' + state.memos.length + ')';
+    grid.innerHTML = '';
+    state.memos.forEach(m => {
+      const card = document.createElement('div');
+      card.className = 'memo-card';
+      card.innerHTML = '<img alt=""><div class="cap"></div>';
+      card.querySelector('img').src = m.url;
+      card.querySelector('img').addEventListener('click', () => openImageViewer(m.url));
+      card.querySelector('.cap').textContent = m.title;
+      grid.appendChild(card);
+    });
+    $('#memoEmpty').style.display = state.memos.length ? 'none' : 'block';
+  }
+  function addMemo(url, title) {
+    state.memos.unshift({ url, title: title || ('截图 ' + clock()) });
+    renderMemos();
+  }
+
+  // ======================= 笔记（Markdown） =======================
+  function firstLine(mdText) {
+    const line = (mdText || '').split('\n').find(l => l.trim().length) || '未命名笔记';
+    return line.replace(/[*#`>\-]/g, '').trim().slice(0, 28);
+  }
+  function noteExcerpt(mdText) {
+    return (mdText || '').replace(/[*#`>\-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
+  }
+  function renderNotes() {
+    const list = $('#noteList');
+    $('#noteCount').textContent = '(' + state.notes.length + ')';
+    list.innerHTML = '';
+    state.notes.forEach(n => {
+      const card = document.createElement('div');
+      card.className = 'note-card';
+      card.innerHTML = '<div class="t"></div><div class="b"></div><div class="m"><span class="tag">AI</span><span></span></div>';
+      card.querySelector('.t').textContent = n.title;
+      card.querySelector('.b').textContent = n.excerpt;
+      card.querySelector('.m span:last-child').textContent = n.time + ' · ' + (n.docName || '');
+      card.addEventListener('click', () => openNoteViewer(n));
+      list.appendChild(card);
+    });
+    $('#noteEmpty').style.display = state.notes.length ? 'none' : 'block';
+  }
+  function addNote(mdText) {
+    const doc = currentDoc();
+    state.notes.unshift({
+      title: firstLine(mdText),
+      excerpt: noteExcerpt(mdText),
+      text: mdText,
+      time: clock(),
+      docName: doc.name
+    });
+    renderNotes();
+  }
+
+  // ======================= 会话列表（按文档分组） =======================
+  const convPop = $('#convPop');
+
+  function openConvPop(open) {
+    convPop.classList.toggle('on', open);
+    if (open) { $('#convSearch').value = ''; renderConvList(''); setTimeout(() => $('#convSearch').focus(), 0); }
+  }
+  $('#convTrigger').addEventListener('click', e => {
+    e.stopPropagation();
+    openConvPop(!convPop.classList.contains('on'));
+  });
+  document.addEventListener('click', e => {
+    if (!convPop.contains(e.target) && !$('#convTrigger').contains(e.target)) openConvPop(false);
+  });
+
+  function makeConvRow(c) {
+    const row = document.createElement('div');
+    row.className = 'conv-item' + (c.id === state.currentId ? ' on' : '');
+    row.innerHTML = '<div class="body"><div class="name"></div><div class="meta"><span></span></div></div>' +
+      '<button class="del" title="删除会话">✕</button>';
+    const meta = row.querySelector('.meta');
+    meta.firstChild.textContent = (c.messages.length ? c.messages.length + ' 条消息 · ' : '空会话 · ') + timeAgo(c.updated);
+    if (c.docId !== state.docId) {
+      const tag = document.createElement('span');
+      tag.className = 'doc';
+      tag.textContent = (docs.find(d => d.id === c.docId) || {}).name || '其他文档';
+      meta.appendChild(tag);
+    }
+    row.querySelector('.name').textContent = c.title;
+
+    row.querySelector('.name').addEventListener('dblclick', ev => {
+      ev.stopPropagation();
+      const nameEl = ev.currentTarget;
+      const input = document.createElement('input');
+      input.value = c.title;
+      nameEl.textContent = '';
+      nameEl.appendChild(input);
+      input.focus(); input.select();
+      const commit = () => {
+        const v = input.value.trim();
+        if (v) c.title = v;
+        renderConvList($('#convSearch').value);
+        syncConvTitle();
+      };
+      input.addEventListener('keydown', k => {
+        if (k.key === 'Enter') commit();
+        if (k.key === 'Escape') renderConvList($('#convSearch').value);
+        k.stopPropagation();
+      });
+      input.addEventListener('blur', commit);
+      input.addEventListener('click', k => k.stopPropagation());
+    });
+
+    row.addEventListener('click', () => {
+      if (state.streaming) { toast('请先停止当前回答'); return; }
+      state.currentId = c.id;
+      if (c.docId !== state.docId) {
+        state.docId = c.docId;
+        $('#docName').textContent = currentDoc().name;
+      }
+      openConvPop(false);
+      syncConvTitle();
+      renderMessages();
+    });
+
+    row.querySelector('.del').addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (state.convs.length === 1) { toast('至少保留一个会话'); return; }
+      const wasCurrent = c.id === state.currentId;
+      state.convs = state.convs.filter(x => x.id !== c.id);
+      if (wasCurrent) {
+        const next = convsForDoc(state.docId)[0] || makeConv(state.docId, '新会话');
+        if (!state.convs.includes(next)) state.convs.push(next);
+        state.currentId = next.id;
+        renderMessages();
+      }
+      syncConvTitle();
+      renderConvList($('#convSearch').value);
+    });
+    return row;
+  }
+
+  function renderConvList(filter) {
+    const list = $('#convList');
+    list.innerHTML = '';
+    const f = (filter || '').trim().toLowerCase();
+    const match = c => !f || c.title.toLowerCase().includes(f);
+
+    const mine = convsForDoc(state.docId).filter(match);
+    const others = state.convs.filter(c => c.docId !== state.docId).filter(match)
+      .sort((a, b) => b.updated - a.updated);
+
+    if (!mine.length && !others.length) {
+      list.innerHTML = '<div class="conv-empty">没有匹配的会话</div>';
+      return;
+    }
+    if (mine.length) {
+      const g = document.createElement('div');
+      g.className = 'conv-group';
+      g.textContent = '当前文档 · ' + currentDoc().name;
+      list.appendChild(g);
+      mine.forEach(c => list.appendChild(makeConvRow(c)));
+    }
+    if (others.length) {
+      const g = document.createElement('div');
+      g.className = 'conv-group';
+      g.textContent = '其他文档';
+      list.appendChild(g);
+      others.forEach(c => list.appendChild(makeConvRow(c)));
+    }
+  }
+
+  function timeAgo(ts) {
+    const s = Math.max(0, (Date.now() - ts) / 1000);
+    if (s < 60) return '刚刚';
+    if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
+    if (s < 86400) return Math.floor(s / 3600) + ' 小时前';
+    return Math.floor(s / 86400) + ' 天前';
+  }
+
+  function syncConvTitle() {
+    const c = currentConv();
+    $('#convTitle').textContent = c.title;
+    $('#convTitle').title = c.title;
+  }
+
+  $('#convSearch').addEventListener('input', e => renderConvList(e.target.value));
+  $('#convSearch').addEventListener('keydown', e => e.stopPropagation());
+
+  $('#newConvBtn').addEventListener('click', () => {
+    if (state.streaming) { toast('请先停止当前回答'); return; }
+    const c = makeConv(state.docId, '新会话');
+    state.convs.push(c);
+    state.currentId = c.id;
+    openConvPop(false);
+    syncConvTitle();
+    renderMessages();
+    $('#input').focus();
+  });
+
+  // ======================= 文档切换 =======================
+  const docPop = $('#docPop');
+  $('#docTrigger').addEventListener('click', e => {
+    e.stopPropagation();
+    renderDocList();
+    docPop.classList.toggle('on', !docPop.classList.contains('on'));
+  });
+  document.addEventListener('click', e => {
+    if (!docPop.contains(e.target) && !$('#docTrigger').contains(e.target)) docPop.classList.remove('on');
+  });
+
+  function renderDocList() {
+    const list = $('#docList');
+    list.innerHTML = '';
+    docs.forEach(d => {
+      const n = convsForDoc(d.id).length;
+      const row = document.createElement('div');
+      row.className = 'doc-item' + (d.id === state.docId ? ' on' : '');
+      row.innerHTML = '<div class="ico">PDF</div><div class="body"><div class="t"></div><div class="m"></div></div>';
+      row.querySelector('.t').textContent = d.name;
+      row.querySelector('.m').textContent = d.pages + ' 页 · ' + n + ' 条会话';
+      row.addEventListener('click', () => {
+        if (state.streaming) { toast('请先停止当前回答'); return; }
+        state.docId = d.id;
+        const convs = convsForDoc(d.id);
+        if (convs.length) {
+          state.currentId = convs[0].id;
+        } else {
+          const c = makeConv(d.id, '新会话');
+          state.convs.push(c);
+          state.currentId = c.id;
+        }
+        $('#docName').textContent = d.name;
+        docPop.classList.remove('on');
+        syncConvTitle();
+        renderMessages();
+      });
+      list.appendChild(row);
+    });
+  }
+
+  // ======================= Markdown 渲染 =======================
+  function md(src) {
+    let s = esc(src);
+    const blocks = [];
+    s = s.replace(/```[a-z]*\n([\s\S]*?)```/g, (_, code) => {
+      blocks.push('<pre><code>' + code.replace(/\n$/, '') + '</code></pre>');
+      return '\u0000B' + (blocks.length - 1) + '\u0000';
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    s = s.split('\n').map(line => {
+      if (/^\s*[-*]\s+/.test(line)) return '<div class="li">• ' + line.replace(/^\s*[-*]\s+/, '') + '</div>';
+      if (/^\s*\d+\.\s+/.test(line)) return '<div class="li">' + line.replace(/^\s*/, '') + '</div>';
+      if (/^\s*&gt;\s?/.test(line)) return '<div class="quote">' + line.replace(/^\s*&gt;\s?/, '') + '</div>';
+      return line;
+    }).join('\n');
+    s = s.replace(/\n/g, '<br>');
+    s = s.replace(/\u0000B(\d+)\u0000/g, (_, i) => blocks[+i]);
+    return s;
+  }
+
+  const msgScroll = $('#msgScroll');
+
+  function bubbleEl(m, streamingBubble) {
+    const wrap = document.createElement('div');
+    wrap.className = 'msg ' + (m.role === 'user' ? 'user' : 'ai');
+    const role = m.role === 'user' ? '你' : 'AI';
+    wrap.innerHTML =
+      '<div class="msg-role"><span class="dot"></span>' + role +
+      '<span style="color:#b6c0c0">' + m.time + '</span></div>' +
+      '<div class="msg-imgs"></div>' +
+      '<div class="msg-body"></div>' +
+      '<div class="msg-foot"></div>';
+
+    const imgs = wrap.querySelector('.msg-imgs');
+    (m.images || []).forEach(url => {
+      const im = document.createElement('img');
+      im.src = url; im.alt = '截图';
+      im.addEventListener('click', () => openImageViewer(url));
+      imgs.appendChild(im);
+    });
+
+    const body = wrap.querySelector('.msg-body');
+    if (m.role === 'user') {
+      body.innerHTML = esc(m.text).replace(/\n/g, '<br>');
+      if (!m.text) body.remove();            // 纯截图提问：只有图片，不要空气泡
+    } else {
+      body.innerHTML = md(m.text) + (streamingBubble ? '<span class="typing"></span>' : '');
+    }
+
+    const foot = wrap.querySelector('.msg-foot');
+    if (m.role === 'ai' && m.text && !streamingBubble) {
+      const copy = document.createElement('button');
+      copy.textContent = '复制';
+      copy.addEventListener('click', () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(m.text).then(
+          () => toast('已复制'), () => toast('复制失败'));
+      });
+      const save = document.createElement('button');
+      save.textContent = '存为笔记';
+      save.addEventListener('click', () => {
+        addNote(m.text);
+        setMode('notes');
+        if (!state.sidebarOpen) setSidebarOpen(true, 'notes');
+        toast('已存为 Markdown 笔记');
+      });
+      foot.appendChild(copy);
+      foot.appendChild(save);
+    }
+    if (m.failed) {
+      const retry = document.createElement('button');
+      retry.textContent = '重试';
+      retry.addEventListener('click', () => retryLast());
+      foot.appendChild(retry);
+    }
+    return wrap;
+  }
+
+  function renderMessages() {
+    const c = currentConv();
+    msgScroll.innerHTML = '';
+    if (!c.messages.length) {
+      msgScroll.innerHTML = '<div class="empty">向 AI 提问吧<br><span class="sub">点 📷 截图 → 选「发送给 AI」会直接提问</span></div>';
+      syncConvTitle();
+      updateSendState();
+      return;
+    }
+    c.messages.forEach(m => msgScroll.appendChild(bubbleEl(m, false)));
+    scrollBottom();
+    syncConvTitle();
+    updateSendState();
+  }
+
+  function scrollBottom() {
+    requestAnimationFrame(() => { msgScroll.scrollTop = msgScroll.scrollHeight; });
+  }
+
+  // ======================= 输入与发送 =======================
+  const input = $('#input');
+  const sendBtn = $('#sendBtn');
+
+  function autoGrow() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(120, input.scrollHeight) + 'px';
+  }
+  input.addEventListener('input', () => { autoGrow(); updateSendState(); });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!sendBtn.disabled) doSend(); }
+  });
+
+  function updateSendState() {
+    if (state.streaming) {
+      sendBtn.disabled = false;
+      sendBtn.textContent = '停止';
+      sendBtn.classList.add('stop');
+      return;
+    }
+    sendBtn.classList.remove('stop');
+    sendBtn.textContent = '发送';
+    sendBtn.disabled = input.value.trim().length === 0;
+  }
+
+  const ANSWERS = {
+    shot: `你圈出的是一元二次方程的**配方结果**：
+
+**x² + 2x + 1 = (x + 1)²**
+
+- 判别式 Δ = b² − 4ac = 4 − 4 = 0，所以有两个相等实根 x₁ = x₂ = −1
+- 抛物线开口向上，顶点在 x = −1 处，f(−1) = 0 就是最小值点
+- 你旁边那句手写我读作「为什么不是 ±1」：因为 Δ = 0，正负两个根重合成了同一个值
+
+要我把它整理成一份复习笔记吗？`,
+
+    followup: `接着上面说：配方的本质是把 x² + bx 改写成 (x + b/2)² − b²/4。
+
+- 一次项系数的一半，就是要配的常数
+- 常数项多退少补，等号才成立
+- 这样顶点、对称轴、最值都能直接读出来
+
+你截图里 ② 的「两个相等实根」写成 x₁ = x₂ = −1 是对的，但更规范一点可以写 **x₁ = x₂ = −b/(2a) = −1**。`,
+
+    explain: `你这张图里我能看到三件事：
+
+1. 标题是**一元二次与配方**
+2. 红圈圈住的是 f(x) = x² + 2x + 1
+3. 旁边有一个红箭头和问号，说明你对某一步有疑问
+
+如果问号指的是「为什么能直接写出完全平方」，核心就是**判别式 Δ = 0**：这时二次式恰好是一个完全平方式。`
+  };
+
+  function doSend() {
+    if (state.streaming) { stopStreaming(); return; }
+    const text = input.value.trim();
+    if (!text) return;
+
+    const c = currentConv();
+    c.messages.push({ role: 'user', text, images: [], time: clock() });
+    if (c.title === '新会话') c.title = text.slice(0, 16);
+    c.updated = Date.now();
+    input.value = '';
+    autoGrow();
+    renderMessages();
+    startStreaming(ANSWERS.followup);
+  }
+  sendBtn.addEventListener('click', doSend);
+
+  // 截图直接发送（核心新流程）
+  const DEFAULT_SHOT_PROMPT = '请解释截图里圈出的内容，重点讲我不明白的地方。';
+
+  function sendScreenshot(url) {
+    // 1) 侧栏没开就自动打开，并切到 AI
+    setSidebarOpen(true, 'ai');
+
+    // 2) 直接提问，不经过附件条
+    if (state.streaming) stopStreaming();
+    let c = currentConv();
+    if (!c || c.docId !== state.docId) {
+      c = convsForDoc(state.docId)[0] || (() => {
+        const n = makeConv(state.docId, '新会话');
+        state.convs.push(n);
+        return n;
+      })();
+      state.currentId = c.id;
+    }
+    c.messages.push({ role: 'user', text: '', images: [url], hiddenPrompt: DEFAULT_SHOT_PROMPT, time: clock() });
+    if (c.title === '新会话') c.title = '截图提问 · ' + clock();
+    c.updated = Date.now();
+    renderMessages();
+    toast('侧栏已自动打开，正在提问…');
+    startStreaming(ANSWERS.shot);
+  }
+
+  // ======================= 流式 =======================
+  function startStreaming(full) {
+    const c = currentConv();
+    const aiMsg = { role: 'ai', text: '', images: [], time: clock() };
+    c.messages.push(aiMsg);
+    const el = bubbleEl(aiMsg, true);
+    msgScroll.appendChild(el);
+    const body = el.querySelector('.msg-body');
+    scrollBottom();
+
+    state.streaming = true;
+    updateSendState();
+    $('#statusModel').textContent = '演示模型 · 流式输出中';
+    $('#statusTip').textContent = '点「停止」中断生成';
+
+    let i = 0;
+    clearInterval(state.streamTimer);
+    state.streamTimer = setInterval(() => {
+      i += 2 + Math.floor(Math.random() * 3);
+      aiMsg.text = full.slice(0, i);
+      body.innerHTML = md(aiMsg.text) + '<span class="typing"></span>';
+      scrollBottom();
+      if (i >= full.length) finishStreaming();
+    }, 26);
+  }
+
+  function finishStreaming() {
+    clearInterval(state.streamTimer);
+    state.streamTimer = null;
+    state.streaming = false;
+    const c = currentConv();
+    const m = c.messages[c.messages.length - 1];
+    if (m && m.role === 'ai') m.text = m.text.trim();
+    c.updated = Date.now();
+    $('#statusModel').textContent = '未配置模型 · 演示模式';
+    $('#statusTip').textContent = 'Enter 发送 · Shift+Enter 换行';
+    renderMessages();
+    scrollBottom();
+  }
+
+  function stopStreaming() {
+    if (!state.streaming) return;
+    clearInterval(state.streamTimer);
+    state.streamTimer = null;
+    state.streaming = false;
+    const c = currentConv();
+    const m = c.messages[c.messages.length - 1];
+    if (m && m.role === 'ai') m.text = (m.text + '\n\n*（已停止生成）*').trim();
+    $('#statusModel').textContent = '未配置模型 · 演示模式';
+    $('#statusTip').textContent = 'Enter 发送 · Shift+Enter 换行';
+    renderMessages();
+  }
+
+  function retryLast() {
+    const c = currentConv();
+    while (c.messages.length && c.messages[c.messages.length - 1].role === 'ai') c.messages.pop();
+    const lastUser = c.messages[c.messages.length - 1];
+    const hasShot = lastUser && lastUser.images && lastUser.images.length;
+    startStreaming(hasShot ? ANSWERS.shot : ANSWERS.followup);
+  }
+
+  // ======================= 查看器 =======================
+  const viewer = $('#viewer');
+  const viewerBody = $('#viewerBody');
+
+  function openImageViewer(url) {
+    viewerBody.innerHTML = '';
+    const im = document.createElement('img');
+    im.src = url;
+    viewerBody.appendChild(im);
+    viewer.classList.add('on');
+  }
+  function openNoteViewer(n) {
+    viewerBody.innerHTML =
+      '<div class="sheet"><h3></h3><div class="meta"></div><div class="md"></div></div>';
+    viewerBody.querySelector('h3').textContent = n.title;
+    viewerBody.querySelector('.meta').textContent = n.time + ' · 来自 AI 回答 · ' + (n.docName || '');
+    viewerBody.querySelector('.md').innerHTML = md(n.text);
+    viewer.classList.add('on');
+  }
+  viewer.addEventListener('click', () => viewer.classList.remove('on'));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') viewer.classList.remove('on'); });
+
+  // ======================= 截图 =======================
+  let shot = null;
+
+  function openShot() {
+    if (shot) return;
+    const page = $('#page');
+    const overlay = document.createElement('div');
+    overlay.className = 'shot-overlay';
+
+    const bg = document.createElement('img');
+    bg.src = pageCanvas.toDataURL('image/png');
+    bg.alt = '';
+    overlay.appendChild(bg);
+
+    const hint = document.createElement('div');
+    hint.className = 'shot-hint';
+    hint.textContent = '拖拽选择区域 · 双击确认 · Esc 取消';
+    overlay.appendChild(hint);
+
+    const sel = document.createElement('div');
+    sel.className = 'shot-sel';
+    sel.style.display = 'none';
+    overlay.appendChild(sel);
+
+    const actions = document.createElement('div');
+    actions.className = 'shot-actions';
+    actions.innerHTML =
+      '<button class="shot-btn cancel" data-act="cancel">取消</button>' +
+      '<button class="shot-btn confirm" data-act="confirm" disabled>确认</button>' +
+      '<button class="shot-btn keep" data-act="keep" disabled>随记（保留）</button>' +
+      '<button class="shot-btn cut" data-act="cut" disabled>随记（剪下）</button>' +
+      '<button class="shot-btn ai" data-act="ai" disabled>✳ 发送给 AI</button>';
+    overlay.appendChild(actions);
+
+    page.appendChild(overlay);
+    shot = { overlay, sel, start: null, dragging: false, rect: null };
+
+    overlay.addEventListener('pointerdown', ev => {
+      if (ev.target.closest('.shot-actions')) return;
+      const r = overlay.getBoundingClientRect();
+      shot.start = { x: ev.clientX - r.left, y: ev.clientY - r.top };
+      shot.dragging = true;
+      shot.rect = null;
+      sel.style.display = 'none';
+      setShotButtons(false);
+      try { overlay.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    overlay.addEventListener('pointermove', ev => {
+      if (!shot.dragging) return;
+      const r = overlay.getBoundingClientRect();
+      const x = ev.clientX - r.left, y = ev.clientY - r.top;
+      const left = Math.min(shot.start.x, x), top = Math.min(shot.start.y, y);
+      const w = Math.abs(x - shot.start.x), h = Math.abs(y - shot.start.y);
+      shot.rect = { left, top, width: w, height: h };
+      sel.style.display = 'block';
+      sel.style.left = left + 'px';
+      sel.style.top = top + 'px';
+      sel.style.width = w + 'px';
+      sel.style.height = h + 'px';
+      setShotButtons(w >= 8 && h >= 8);
+    });
+    overlay.addEventListener('pointerup', () => { shot.dragging = false; });
+    overlay.addEventListener('dblclick', () => {
+      if (shot && shot.rect && shot.rect.width >= 8) confirmShot('confirm');
+    });
+
+    actions.addEventListener('click', ev => {
+      const btn = ev.target.closest('.shot-btn');
+      if (!btn || btn.disabled) return;
+      const act = btn.dataset.act;
+      if (act === 'cancel') closeShot();
+      else confirmShot(act);
+    });
+
+    document.addEventListener('keydown', onShotKey);
+    hint.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+  }
+
+  function onShotKey(e) { if (e.key === 'Escape') closeShot(); }
+
+  function setShotButtons(enabled) {
+    $$('.shot-btn', shot.overlay).forEach(b => {
+      if (b.dataset.act !== 'cancel') b.disabled = !enabled;
+    });
+  }
+
+  function closeShot() {
+    if (!shot) return;
+    shot.overlay.remove();
+    shot = null;
+    document.removeEventListener('keydown', onShotKey);
+  }
+
+  function cropRect(rect) {
+    const scale = pageCanvas.width / pageCanvas.clientWidth;
+    const sx = Math.max(0, rect.left), sy = Math.max(0, rect.top);
+    const sw = Math.min(rect.width, pageCanvas.clientWidth - sx);
+    const sh = Math.min(rect.height, pageCanvas.clientHeight - sy);
+    const out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round(sw * scale));
+    out.height = Math.max(1, Math.round(sh * scale));
+    out.getContext('2d').drawImage(
+      pageCanvas,
+      Math.round(sx * scale), Math.round(sy * scale), out.width, out.height,
+      0, 0, out.width, out.height
+    );
+    return out.toDataURL('image/png');
+  }
+
+  function confirmShot(act) {
+    if (!shot || !shot.rect || shot.rect.width < 8 || shot.rect.height < 8) return;
+    const url = cropRect(shot.rect);
+    closeShot();
+
+    if (act === 'ai') { sendScreenshot(url); return; }
+    if (act === 'keep' || act === 'cut') {
+      addMemo(url);
+      if (act === 'cut') setMode('memos');
+      if (!state.sidebarOpen) setSidebarOpen(true, 'memos');
+      toast(act === 'keep' ? '已插入页面，并存为随记' : '已保存为随记');
+      return;
+    }
+    toast('已插入到页面（演示）');
+  }
+
+  $('#toolShot').addEventListener('click', openShot);
+  $('#actShot').addEventListener('click', () => {
+    if (!state.sidebarOpen) setSidebarOpen(true, 'ai');
+    openShot();
+  });
+
+  // ======================= 侧栏宽度拖拽 =======================
+  (function () {
+    let dragging = false;
+    divider.addEventListener('pointerdown', ev => {
+      dragging = true;
+      try { divider.setPointerCapture(ev.pointerId); } catch (e) {}
+      document.body.style.cursor = 'col-resize';
+    });
+    divider.addEventListener('pointermove', ev => {
+      if (!dragging) return;
+      const w = Math.min(620, Math.max(260, window.innerWidth - ev.clientX));
+      sidebar.style.width = w + 'px';
+      sidebar.style.flex = '0 0 ' + w + 'px';
+      drawPage();
+    });
+    const up = () => { dragging = false; document.body.style.cursor = ''; };
+    divider.addEventListener('pointerup', up);
+    divider.addEventListener('pointercancel', up);
+  })();
+
+  // ======================= 初始化 =======================
+  window.addEventListener('resize', () => drawPage());
+  $('#coachClose').addEventListener('click', () => $('#coach').remove());
+
+  drawPage();
+  renderMemos();
+  renderNotes();
+  renderMessages();
+  updateSendState();
+  autoGrow();
+  setSidebarOpen(false);   // 默认不打开侧栏
+})();
+</script>
+</body>
+</html>

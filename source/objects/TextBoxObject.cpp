@@ -1,5 +1,7 @@
 #include "TextBoxObject.h"
 
+#include "../text/MarkdownMath.h"
+
 #include <QAbstractTextDocumentLayout>
 #include <QFontInfo>
 #include <QFontMetricsF>
@@ -26,7 +28,8 @@ bool isMarkdownText(const QString& value)
         || value.contains(QLatin1Char('`'))
         || value.contains(QLatin1String("- "))
         || value.contains(QLatin1Char('>'))
-        || value.contains(QLatin1Char('['));
+        || value.contains(QLatin1Char('['))
+        || value.contains(QLatin1Char('$'));  // LaTeX math ($...$ / $$...$$)
 }
 
 // A blank row typed next to one of these lines is Markdown structure rather
@@ -513,13 +516,21 @@ std::unique_ptr<TextBoxLayoutResult> TextBoxObject::buildLayout(
     result->document->setDocumentMargin(0.0);
 
     if (result->versioned) {
+        MarkdownMath::Options mathOptions;
+        mathOptions.fontPx = baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16;
+        mathOptions.color = input.fontColor.isValid() ? input.fontColor : QColor(60, 60, 60);
+        mathOptions.dpr = 1.0;
+        QVector<MarkdownMath::Segment> mathSegments;
+
         result->document->setDefaultFont(baseFont);
         result->document->setMarkdown(
-            markdownWithPreservedSoftBreaks(input.text));
+            MarkdownMath::placeholderize(markdownWithPreservedSoftBreaks(input.text),
+                                         &mathSegments));
         applyHeadingSizes(*result->document, baseFont, basePixelSize);
         applyAlignment(*result->document, input.alignment);
         applyFontColor(*result->document, input.fontColor);
         result->document->setTextWidth(contentWidth);
+        MarkdownMath::injectImages(result->document.get(), mathSegments, mathOptions);
 
         const qreal lineHeight = QFontMetricsF(baseFont).height();
         const qreal measuredHeight =
@@ -533,11 +544,19 @@ std::unique_ptr<TextBoxLayoutResult> TextBoxObject::buildLayout(
 
     // Keep the legacy document setup order and scaling semantics intact.
     if (useMarkdown) {
-        result->document->setMarkdown(input.text);
+        MarkdownMath::Options mathOptions;
+        mathOptions.fontPx = baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16;
+        mathOptions.color = input.fontColor.isValid() ? input.fontColor : QColor(60, 60, 60);
+        mathOptions.dpr = 1.0;
+        QVector<MarkdownMath::Segment> mathSegments;
+
+        result->document->setMarkdown(
+            MarkdownMath::placeholderize(input.text, &mathSegments));
         applyFontColor(*result->document, input.fontColor);
         result->document->setTextWidth(contentWidth);
         applyAlignment(*result->document, input.alignment);
         result->document->setDefaultFont(baseFont);
+        MarkdownMath::injectImages(result->document.get(), mathSegments, mathOptions);
 
         if (!validPositive(input.fontSize)) {
             const qreal documentHeight =

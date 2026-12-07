@@ -186,5 +186,37 @@
     <file>resources/styles/launcher.qss</file>
     <file>resources/styles/launcher_dark.qss</file>
     
+
+    <!-- MicroTeX math fonts, resolved as :/fonts/... by QFontDatabase. -->
+    <file alias="fonts/base/cmex10.ttf">thirdparty/microtex/res/fonts/base/cmex10.ttf</file>
+    <file alias="fonts/base/cmmi10.ttf">thirdparty/microtex/res/fonts/base/cmmi10.ttf</file>
+    <file alias="fonts/base/cmmib10.ttf">thirdparty/microtex/res/fonts/base/cmmib10.ttf</file>
+    <file alias="fonts/euler/eufb10.ttf">thirdparty/microtex/res/fonts/euler/eufb10.ttf</file>
+    <file alias="fonts/euler/eufm10.ttf">thirdparty/microtex/res/fonts/euler/eufm10.ttf</file>
+    <file alias="fonts/latin/bi10.ttf">thirdparty/microtex/res/fonts/latin/bi10.ttf</file>
+    <file alias="fonts/latin/bx10.ttf">thirdparty/microtex/res/fonts/latin/bx10.ttf</file>
+    <file alias="fonts/latin/cmr10.ttf">thirdparty/microtex/res/fonts/latin/cmr10.ttf</file>
+    <file alias="fonts/latin/i10.ttf">thirdparty/microtex/res/fonts/latin/i10.ttf</file>
+    <file alias="fonts/latin/optional/cmbx10.ttf">thirdparty/microtex/res/fonts/latin/optional/cmbx10.ttf</file>
+    <file alias="fonts/latin/optional/cmbxti10.ttf">thirdparty/microtex/res/fonts/latin/optional/cmbxti10.ttf</file>
+    <file alias="fonts/latin/optional/cmss10.ttf">thirdparty/microtex/res/fonts/latin/optional/cmss10.ttf</file>
+    <file alias="fonts/latin/optional/cmssbx10.ttf">thirdparty/microtex/res/fonts/latin/optional/cmssbx10.ttf</file>
+    <file alias="fonts/latin/optional/cmssi10.ttf">thirdparty/microtex/res/fonts/latin/optional/cmssi10.ttf</file>
+    <file alias="fonts/latin/optional/cmti10.ttf">thirdparty/microtex/res/fonts/latin/optional/cmti10.ttf</file>
+    <file alias="fonts/latin/optional/cmtt10.ttf">thirdparty/microtex/res/fonts/latin/optional/cmtt10.ttf</file>
+    <file alias="fonts/latin/r10.ttf">thirdparty/microtex/res/fonts/latin/r10.ttf</file>
+    <file alias="fonts/latin/sb10.ttf">thirdparty/microtex/res/fonts/latin/sb10.ttf</file>
+    <file alias="fonts/latin/sbi10.ttf">thirdparty/microtex/res/fonts/latin/sbi10.ttf</file>
+    <file alias="fonts/latin/si10.ttf">thirdparty/microtex/res/fonts/latin/si10.ttf</file>
+    <file alias="fonts/latin/ss10.ttf">thirdparty/microtex/res/fonts/latin/ss10.ttf</file>
+    <file alias="fonts/latin/tt10.ttf">thirdparty/microtex/res/fonts/latin/tt10.ttf</file>
+    <file alias="fonts/maths/cmbsy10.ttf">thirdparty/microtex/res/fonts/maths/cmbsy10.ttf</file>
+    <file alias="fonts/maths/cmsy10.ttf">thirdparty/microtex/res/fonts/maths/cmsy10.ttf</file>
+    <file alias="fonts/maths/msam10.ttf">thirdparty/microtex/res/fonts/maths/msam10.ttf</file>
+    <file alias="fonts/maths/msbm10.ttf">thirdparty/microtex/res/fonts/maths/msbm10.ttf</file>
+    <file alias="fonts/maths/optional/dsrom10.ttf">thirdparty/microtex/res/fonts/maths/optional/dsrom10.ttf</file>
+    <file alias="fonts/maths/rsfs10.ttf">thirdparty/microtex/res/fonts/maths/rsfs10.ttf</file>
+    <file alias="fonts/maths/special.ttf">thirdparty/microtex/res/fonts/maths/special.ttf</file>
+    <file alias="fonts/maths/stmary10.ttf">thirdparty/microtex/res/fonts/maths/stmary10.ttf</file>
 </qresource>
 </RCC>
