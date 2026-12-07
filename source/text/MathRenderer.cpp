@@ -37,8 +37,16 @@ struct CacheEntry {
     MathGeometry geometry;
 };
 
+/// Rasterised pages, keyed by formula + size + device ratio. See paint().
+constexpr int kPaintCacheLimit = 96;
+
 QHash<QString, CacheEntry>& renderCache() {
     static QHash<QString, CacheEntry> cache;
+    return cache;
+}
+
+QHash<QString, QImage>& paintCache() {
+    static QHash<QString, QImage> cache;
     return cache;
 }
 
@@ -161,17 +169,43 @@ bool MathRenderer::paint(QPainter* painter, const QRectF& rect, const QString& l
     const qreal scale = rect.width() / geometry.width;
     if (scale <= 0.0) return false;
 
-    painter->save();
-    painter->setRenderHint(QPainter::Antialiasing, true);
-    painter->setRenderHint(QPainter::TextAntialiasing, true);
-    // The measured box carries kBorderPx of transparent margin, so placing the
-    // baseline origin at (originX, ascent) inside the rect keeps every glyph
-    // strictly inside it — antialiased edges included.
-    painter->translate(rect.left() + geometry.originX * scale,
-                       rect.top() + geometry.ascent * scale);
-    painter->scale(scale, scale);
-    it->math->draw(*painter, 0.0, 0.0, false);
-    painter->restore();
+    const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+
+    // Draw the vector tree once per (formula, size, device ratio) into a page
+    // at device resolution, then blit it. Scrolling repaints the visible
+    // transcript continuously and painting the node tree on every frame is what
+    // made it stutter; because the cached page is rendered at the device pixel
+    // ratio it is exactly as crisp as drawing the vectors each time.
+    const QString key = QStringLiteral("%1|%2|%3")
+        .arg(cacheKey(latex, fontPx, fg))
+        .arg(qRound(rect.width() * 10))
+        .arg(qRound(dpr * 100));
+
+    QHash<QString, QImage>& surfaces = paintCache();
+    auto surface = surfaces.constFind(key);
+    if (surface == surfaces.constEnd()) {
+        QImage image(qCeil(rect.width() * dpr), qCeil(rect.height() * dpr),
+                     QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+
+        QPainter page(&image);
+        page.setRenderHint(QPainter::Antialiasing, true);
+        page.setRenderHint(QPainter::TextAntialiasing, true);
+        page.scale(dpr, dpr);
+        // The measured box carries kBorderPx of transparent margin, so placing
+        // the baseline origin at (originX, ascent) keeps every glyph strictly
+        // inside the rect — antialiased edges included.
+        page.translate(geometry.originX * scale, geometry.ascent * scale);
+        page.scale(scale, scale);
+        it->math->draw(page, 0.0, 0.0, false);
+        page.end();
+
+        image.setDevicePixelRatio(dpr);
+        surface = surfaces.insert(key, image);
+        while (surfaces.size() > kPaintCacheLimit) surfaces.erase(surfaces.begin());
+    }
+
+    painter->drawImage(rect.topLeft(), surface.value());
     return true;
 }
 
@@ -183,4 +217,5 @@ bool MathRenderer::isAvailable() {
 
 void MathRenderer::clearCache() {
     renderCache().clear();
+    paintCache().clear();
 }

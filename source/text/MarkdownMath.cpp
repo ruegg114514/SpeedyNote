@@ -94,6 +94,42 @@ QString displayLatex(const QString& latex) {
     return out;
 }
 
+/// Drop the optional row-gap argument of a row break: "\\[10pt]".
+///
+/// LaTeX accepts `\\[10pt]` to add space between rows. JKQTMathText's matrix
+/// parser does not read that argument, so the "[10pt]" was rendered as literal
+/// text inside the matrix and pushed everything after it out of place — the
+/// garbled, overlapping cases/arrays in the screenshots.
+QString stripRowGapArgs(const QString& latex) {
+    QString out;
+    out.reserve(latex.size());
+
+    int i = 0;
+    while (i < latex.size()) {
+        if (latex.at(i) == QLatin1Char('\\')
+            && i + 1 < latex.size()
+            && latex.at(i + 1) == QLatin1Char('\\')) {
+            out += QLatin1String("\\\\");
+            i += 2;
+
+            // A gap specification may follow: optional spaces, then "[...]".
+            int j = i;
+            while (j < latex.size() && latex.at(j).isSpace()) ++j;
+            if (j < latex.size() && latex.at(j) == QLatin1Char('[')) {
+                const int close = latex.indexOf(QLatin1Char(']'), j);
+                if (close > j) {
+                    i = close + 1;
+                    continue;
+                }
+            }
+            continue;
+        }
+        out += latex.at(i);
+        ++i;
+    }
+    return out;
+}
+
 }  // namespace
 
 QString placeholderize(const QString& markdown, QVector<Segment>* segments) {
@@ -223,10 +259,11 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
 
     qreal requiredWidth = 0.0;
     for (const Segment& segment : segments) {
-        // Display formulas get \dfrac so their fractions keep the body size;
-        // see displayLatex().
-        const QString latex = segment.block ? displayLatex(segment.latex)
-                                            : segment.latex;
+        // Display formulas get \dfrac so their fractions keep the body size
+        // (see displayLatex()), and every formula loses the "\\[10pt]" row-gap
+        // argument the parser cannot read (see stripRowGapArgs()).
+        const QString latex = stripRowGapArgs(
+            segment.block ? displayLatex(segment.latex) : segment.latex);
 
         const MathGeometry geometry = MathRenderer::measure(
             latex, options.fontPx, options.color, options.dpr);
