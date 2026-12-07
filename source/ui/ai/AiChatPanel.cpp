@@ -199,7 +199,15 @@ public:
     }
 
     void adjustBodyHeight() {
-        const int width = m_body->viewport()->width();
+        // The bubble is rendered before it is inserted into the transcript
+        // layout, so viewport()->width() can still be 0. A zero text width
+        // makes QTextDocument wrap after every character, which produced a
+        // body hundreds of lines tall (the "blank block" under a reply).
+        int width = m_body->viewport()->width();
+        if (width <= 0) {
+            if (QWidget* host = parentWidget())
+                width = qMax(120, host->width() - 40);
+        }
         if (width > 0) m_body->document()->setTextWidth(width);
         const int height = qCeil(m_body->document()->size().height()) + 4;
         m_body->setFixedHeight(qMax(24, height));
@@ -239,7 +247,7 @@ private:
 // ============================================================================
 
 namespace {
-constexpr int kBodyFontPx = 13;
+constexpr int kBodyFontPx = 18;
 constexpr int kComposerHeight = 64;
 
 QString clockText(qint64 ms) {

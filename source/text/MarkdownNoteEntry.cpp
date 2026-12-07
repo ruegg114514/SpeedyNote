@@ -271,7 +271,7 @@ void MarkdownNoteEntry::updatePreview() {
         // source is placeholderized first and the tokens are swapped for
         // MicroTeX-rendered images afterwards.
         MarkdownMath::Options options;
-        options.fontPx = 13;  // matches the preview stylesheet below
+        options.fontPx = 16;  // preview text is 13px; TeX em runs smaller
         options.color = isDarkMode ? QColor("#e6e6e6") : QColor("#1d2939");
         options.dpr = previewBrowser->devicePixelRatioF();
         options.textWidth = previewBrowser->viewport()->width();
