@@ -228,7 +228,7 @@ public:
         // long formulas are not shrunk to an unreadable size.
         m_body->setLineWrapMode(QTextEdit::WidgetWidth);
 
-        const int width = bodyWidth();
+        const int width = bodyWidth() > 0 ? bodyWidth() : 300;
         m_lastRenderWidth = width;
 
         const qreal required = MarkdownMath::renderIntoDocument(
@@ -274,9 +274,10 @@ public:
         // The bubble is rendered before it is inserted into the transcript
         // layout, so viewport()->width() can still be 0. A zero text width
         // makes QTextDocument wrap after every character, which produced a
-        // body hundreds of lines tall (the "blank block" under a reply).
-        const int width = bodyWidth();
-        if (m_body->document()->textWidth() <= 0 && width > 0)
+        // body hundreds of lines tall (the "blank block" under a reply) — and,
+        // with a long transcript, a layout storm that looks like a freeze.
+        const int width = bodyWidth() > 0 ? bodyWidth() : 300;
+        if (m_body->document()->textWidth() <= 0)
             m_body->document()->setTextWidth(width);
         const int height = qCeil(m_body->document()->size().height()) + 4;
         m_body->setFixedHeight(qMax(24, height));
@@ -824,7 +825,7 @@ void AiChatPanel::showEmptyState() {
         }
         delete item;
     }
-    auto* empty = new QLabel(tr("向 AI 提问吧\n点 ⌾ 截图会直接发送"), m_msgHost);
+    auto* empty = new QLabel(tr("向 AI 提问吧\n点 ⌾ 截图会加入待发送"), m_msgHost);
     empty->setAlignment(Qt::AlignCenter);
     empty->setStyleSheet(QStringLiteral("color: #9aa3a3; font-size: 12px; line-height: 1.8;"));
     m_msgLayout->addStretch(1);
