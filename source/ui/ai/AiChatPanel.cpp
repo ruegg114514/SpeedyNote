@@ -145,6 +145,12 @@ public:
         m_markdownColor = textColor;
         m_markdownFontPx = fontPx;
         m_hasMarkdown = true;
+        // Only formulas care about the column width; plain text just re-wraps
+        // on its own. Knowing this up front is what keeps a long transcript
+        // from re-parsing every message whenever the panel is resized.
+        m_markdownHasMath = markdown.contains(QLatin1Char('$'))
+            || markdown.contains(QLatin1String("\\("))
+            || markdown.contains(QLatin1String("\\["));
         renderMarkdown();
     }
 
@@ -222,8 +228,11 @@ public:
         // long formulas are not shrunk to an unreadable size.
         m_body->setLineWrapMode(QTextEdit::WidgetWidth);
 
+        const int width = bodyWidth();
+        m_lastRenderWidth = width;
+
         const qreal required = MarkdownMath::renderIntoDocument(
-            m_body->document(), m_markdown, options, bodyWidth());
+            m_body->document(), m_markdown, options, width);
 
         if (required > 0.0) {
             m_body->document()->setTextWidth(qCeil(required));
@@ -238,7 +247,21 @@ public:
     /// Qt only asks the object handler for its size while shaping a document,
     /// and it does not re-shape on a width change alone. Re-render once per
     /// width change so formulas are refitted to the new column.
+    ///
+    /// Re-rendering is a full QTextDocument rebuild, so it is skipped when it
+    /// cannot change anything: messages without formulas only need the cheap
+    /// height pass, and a sub-pixel width change cannot alter the fit.
     void requestReflow() {
+        if (!m_hasMarkdown) return;
+        if (!m_markdownHasMath) {
+            adjustBodyHeight();
+            return;
+        }
+        const int width = bodyWidth();
+        if (m_lastRenderWidth > 0 && qAbs(width - m_lastRenderWidth) < 3) {
+            adjustBodyHeight();
+            return;
+        }
         if (m_reflowPending) return;
         m_reflowPending = true;
         QTimer::singleShot(0, this, [this]() {
@@ -298,6 +321,10 @@ private:
     int m_markdownFontPx = 18;
     bool m_hasMarkdown = false;
     bool m_reflowPending = false;
+    // Guards the expensive re-render in requestReflow(): only a message that
+    // actually contains math, at a meaningfully different width, needs it.
+    bool m_markdownHasMath = false;
+    int  m_lastRenderWidth = 0;
 };
 
 // ============================================================================
@@ -1257,10 +1284,20 @@ void AiChatPanel::resizeEvent(QResizeEvent* event) {
         const int width = qMax(220, this->width() - 20);
         m_convPopup->setGeometry(10, 44, width, qMin(340, qMax(160, height() - 140)));
     }
-    // Re-flow the transcript so QTextBrowser heights track the new width.
-    for (int i = 0; i < m_msgLayout->count(); ++i) {
-        if (auto* bubble = dynamic_cast<AiMessageBubble*>(m_msgLayout->itemAt(i)->widget())) {
-            bubble->adjustBodyHeight();
-        }
+
+    // Re-flowing every bubble means one QTextDocument layout each, and a panel
+    // resize fires many of these while the sidebar animates. Coalesce them
+    // into a single pass per frame: opening the panel used to stall here.
+    if (!m_layoutRefreshTimer) {
+        m_layoutRefreshTimer = new QTimer(this);
+        m_layoutRefreshTimer->setSingleShot(true);
+        m_layoutRefreshTimer->setInterval(0);
+        connect(m_layoutRefreshTimer, &QTimer::timeout, this, [this]() {
+            for (int i = 0; i < m_msgLayout->count(); ++i) {
+                if (auto* bubble = dynamic_cast<AiMessageBubble*>(m_msgLayout->itemAt(i)->widget()))
+                    bubble->adjustBodyHeight();
+            }
+        });
     }
+    m_layoutRefreshTimer->start();
 }

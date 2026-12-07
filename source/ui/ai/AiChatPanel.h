@@ -154,6 +154,7 @@ private:
     QVBoxLayout* m_msgLayout = nullptr;
     AiMessageBubble* m_streamingBubble = nullptr;
     QTimer*      m_streamTimer = nullptr;
+    QTimer*      m_layoutRefreshTimer = nullptr;  ///< Coalesced bubble re-flow.
     QString      m_streamText;
 
     // touch scrolling
