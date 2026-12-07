@@ -6,7 +6,7 @@
 // Qt's Markdown dialect (QTextDocument::setMarkdown) has no concept of math, so
 // math reaches the document as literal text. This module replaces math spans
 // with placeholder tokens, lets Qt build the document, then swaps every token
-// for a MicroTeX-rendered image resource.
+// for a JKQTMathText-rendered document object.
 //
 // Two delimiter families are accepted, because models and note authors use
 // both:
@@ -15,6 +15,12 @@
 //   \(...\) / \[...\]      - LaTeX's own delimiters. These MUST be caught
 //                            here: Qt treats "\(" as an escaped "(" and would
 //                            otherwise print the formula as plain source.
+//
+// Each span becomes a MathTextObject document object (QTextObjectInterface),
+// NOT a fixed-size inline image: the object asks the handler how wide it may be
+// at layout time, so a formula wider than the text column is fitted to it
+// instead of being clipped. Callers therefore keep normal word wrapping and do
+// not need NoWrap, horizontal scrollbars or a document width of their own.
 //
 // Callers keep their existing document setup (fonts, colours, text width,
 // alignment); only two calls are added:
@@ -66,22 +72,27 @@ struct Options {
 QString placeholderize(const QString& markdown, QVector<Segment>* segments);
 
 /**
- * @brief Swap every placeholder token for its rendered image.
+ * @brief Swap every placeholder token for its rendered formula object.
  *
  * Must run after the document has received the placeholderized Markdown.
  * Formulas that fail to render are restored with their original delimiters.
  *
- * @return The widest formula image in logical pixels. Callers use it to set a
- *         document width that fits the widest formula: a QTextDocument clips
- *         an inline image that is wider than its text width, so a matrix or a
- *         long line would otherwise lose its right edge.
+ * The width a formula is laid out at is decided at layout time by the object
+ * handler, which reads the document's text width. Set that width before calling
+ * this — or let QTextEdit apply it on resize, but note that a width change alone
+ * does not re-shape a document: a resizable caller must re-render its markdown
+ * on a width change (see AiChatPanel / MarkdownNoteEntry).
+ *
+ * @return The widest formula in logical pixels at its natural size, for
+ *         diagnostics only. Callers no longer need it to size the document.
  */
 qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
                    const Options& options);
 
-/// Convenience helper: placeholderize, setMarkdown and inject in one call.
-/// @return The widest formula image in logical pixels (0 when none).
+/// Convenience helper: placeholderize, setMarkdown, apply @p textWidth (when
+/// positive) and inject in one call. Applying the width between the two steps
+/// matters: it is what the object handler measures against.
 qreal renderIntoDocument(QTextDocument* document, const QString& markdown,
-                         const Options& options);
+                         const Options& options, qreal textWidth = -1.0);
 
 }  // namespace MarkdownMath

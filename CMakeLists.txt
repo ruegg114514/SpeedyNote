@@ -1162,6 +1162,7 @@ set(APP_SOURCES
     source/ui/dialogs/DocumentSettingsDialog.cpp
     source/text/MarkdownNoteEntry.cpp
     source/text/MathRenderer.cpp
+    source/text/MathTextObject.cpp
     source/text/MarkdownMath.cpp
     source/ai/AiStore.cpp
     source/ai/AiClient.cpp

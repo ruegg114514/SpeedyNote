@@ -95,6 +95,7 @@ public:
         // QTextBrowser's default sizeHint as blank space (visible during
         // streaming and, before the hide() fix, after a transcript rebuild).
         m_body->setFixedHeight(0);
+        m_body->installEventFilter(this);
     }
 
     void applyTheme(bool darkMode) {
@@ -136,40 +137,15 @@ public:
     }
 
     void setMarkdown(const QString& markdown, const QColor& textColor, int fontPx) {
-        QFont font = m_body->font();
-        font.setPixelSize(fontPx);
-        m_body->setFont(font);
-        m_body->document()->setDefaultFont(font);
-
-        MarkdownMath::Options options;
-        options.fontPx = fontPx;
-        options.color = textColor;
-        options.dpr = devicePixelRatioF();
-        int availableWidth = m_body->viewport()->width();
-        if (availableWidth <= 0) {
-            QWidget* host = parentWidget();
-            availableWidth = host ? qMax(120, host->width() - 40) : 0;
-        }
-        const qreal maxFormulaWidth =
-            MarkdownMath::renderIntoDocument(m_body->document(), markdown, options);
-        if (availableWidth > 0) {
-            if (maxFormulaWidth > qreal(availableWidth)) {
-                // QTextEdit in WidgetWidth mode pins the document width to the
-                // viewport, so a wider image is clipped no matter what width
-                // the format asks for. NoWrap lets the document keep the
-                // formula width and the view scroll horizontally instead.
-                m_body->setLineWrapMode(QTextEdit::NoWrap);
-                m_body->document()->setTextWidth(qCeil(maxFormulaWidth) + 6);
-                m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-            } else {
-                m_body->setLineWrapMode(QTextEdit::WidgetWidth);
-                m_body->document()->setTextWidth(availableWidth);
-            }
-        }
-        adjustBodyHeight();
+        m_markdown = markdown;
+        m_markdownColor = textColor;
+        m_markdownFontPx = fontPx;
+        m_hasMarkdown = true;
+        renderMarkdown();
     }
 
     void setPlainError(const QString& text) {
+        m_hasMarkdown = false;
         m_body->setPlainText(text);
         adjustBodyHeight();
     }
@@ -212,18 +188,58 @@ public:
         m_footer->hide();
     }
 
+    /// Best estimate of the text column this bubble will get. Zero means "no
+    /// idea yet": the object handler then keeps natural formula sizes, and the
+    /// first real resize re-renders with the actual width.
+    int bodyWidth() const {
+        const int viewport = m_body->viewport()->width();
+        if (viewport > 0) return viewport;
+        if (const QWidget* host = parentWidget(); host && host->width() > 200)
+            return host->width() - 40;
+        return 0;
+    }
+
+    void renderMarkdown() {
+        QFont font = m_body->font();
+        font.setPixelSize(m_markdownFontPx);
+        m_body->setFont(font);
+        m_body->document()->setDefaultFont(font);
+
+        MarkdownMath::Options options;
+        options.fontPx = m_markdownFontPx;
+        options.color = m_markdownColor;
+        options.dpr = devicePixelRatioF();
+
+        // Formulas are QTextObjectInterface objects: they ask the document how
+        // wide they may be at layout time and fit themselves to that column.
+        // So normal word wrapping is always on, the document is never widened
+        // and there is no horizontal scrollbar to fight with.
+        m_body->setLineWrapMode(QTextEdit::WidgetWidth);
+        m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+
+        MarkdownMath::renderIntoDocument(m_body->document(), m_markdown, options,
+                                         bodyWidth());
+        adjustBodyHeight();
+    }
+
+    /// Qt only asks the object handler for its size while shaping a document,
+    /// and it does not re-shape on a width change alone. Re-render once per
+    /// width change so formulas are refitted to the new column.
+    void requestReflow() {
+        if (m_reflowPending) return;
+        m_reflowPending = true;
+        QTimer::singleShot(0, this, [this]() {
+            m_reflowPending = false;
+            if (m_hasMarkdown) renderMarkdown();
+        });
+    }
+
     void adjustBodyHeight() {
         // The bubble is rendered before it is inserted into the transcript
         // layout, so viewport()->width() can still be 0. A zero text width
         // makes QTextDocument wrap after every character, which produced a
         // body hundreds of lines tall (the "blank block" under a reply).
-        int width = m_body->viewport()->width();
-        if (width <= 0) {
-            if (QWidget* host = parentWidget())
-                width = qMax(120, host->width() - 40);
-        }
-        // setMarkdown() may already have widened the document to fit a wide
-        // formula; only fill in the width when it was never set.
+        const int width = bodyWidth();
         if (m_body->document()->textWidth() <= 0 && width > 0)
             m_body->document()->setTextWidth(width);
         const int height = qCeil(m_body->document()->size().height()) + 4;
@@ -236,6 +252,10 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == m_body && event->type() == QEvent::Resize && m_hasMarkdown) {
+            const auto* resize = static_cast<QResizeEvent*>(event);
+            if (resize->size().width() != resize->oldSize().width()) requestReflow();
+        }
         if (event->type() == QEvent::MouseButtonRelease) {
             const auto it = m_imageClicks.constFind(watched);
             if (it != m_imageClicks.constEnd() && it.value()) {
@@ -257,6 +277,14 @@ private:
     QWidget* m_footer = nullptr;
     QHBoxLayout* m_footerLayout = nullptr;
     QHash<QObject*, std::function<void()>> m_imageClicks;
+
+    // Kept so the bubble can re-render at a new width: the formula handler is
+    // only consulted while the document is shaped.
+    QString m_markdown;
+    QColor m_markdownColor;
+    int m_markdownFontPx = 18;
+    bool m_hasMarkdown = false;
+    bool m_reflowPending = false;
 };
 
 // ============================================================================

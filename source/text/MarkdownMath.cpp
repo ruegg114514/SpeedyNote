@@ -1,14 +1,13 @@
 #include "MarkdownMath.h"
 
 #include "MathRenderer.h"
+#include "MathTextObject.h"
 
-#include <QHash>
 #include <QTextBlock>
 #include <QTextBlockFormat>
+#include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
-#include <QTextImageFormat>
-#include <QUrl>
 
 namespace MarkdownMath {
 namespace {
@@ -195,7 +194,11 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
                   const Options& options) {
     if (!document || segments.isEmpty()) return 0.0;
 
-    qreal maxImageWidth = 0.0;
+    // The handler must be registered before the document lays the first
+    // object out, otherwise QTextDocument draws nothing for it.
+    MathTextObject::registerOn(document);
+
+    qreal widestNatural = 0.0;
     for (const Segment& segment : segments) {
         const MathImage math = MathRenderer::render(
             segment.latex, options.fontPx, options.color, options.dpr);
@@ -209,32 +212,24 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
             }
             continue;
         }
-
-        const QString url = QStringLiteral("math://formula-%1")
-                                .arg(QString::number(qHash(segment.token), 16));
-        document->addResource(QTextDocument::ImageResource, QUrl(url), math.image);
+        if (math.widthPx > widestNatural) widestNatural = math.widthPx;
 
         QTextCursor cursor = findToken(document, segment.token);
         if (cursor.isNull()) continue;
 
         cursor.removeSelectedText();
 
-        QTextImageFormat format;
-        format.setName(url);
-
-        // Always insert the formula at its natural size. Shrinking it to the
-        // document width made formulas visibly smaller than the body text and
-        // still clipped the right edge; the caller now widens the document
-        // (horizontal scroll) when a formula is wider than the viewport.
-        format.setWidth(math.widthPx);
-        format.setHeight(math.heightPx);
-        if (math.widthPx > maxImageWidth) maxImageWidth = math.widthPx;
-        // NOTE: QTextImageFormat pins the image bottom to the baseline, so a
-        // formula with a real descent would sit a little high. AlignMiddle is
-        // the better compromise for notes that mix CJK text and math; a
-        // QTextObjectInterface would be needed for pixel-exact baselines.
+        // A document object, not an image: the handler resolves the final
+        // width from the text width at layout time, so a formula wider than
+        // the column is fitted to it instead of being clipped (see
+        // MathTextObject.h for the full reasoning).
+        QTextCharFormat format = MathTextObject::formatFor(
+            segment.latex, options.fontPx, options.color, options.dpr);
+        // QTextCharFormat pins an inline object to the baseline, which would
+        // sit a formula with a real descent too high. Centring it in the line
+        // is the best Qt offers without a custom line breaker.
         format.setVerticalAlignment(QTextCharFormat::AlignMiddle);
-        cursor.insertImage(format);
+        cursor.insertText(QString(QChar(QChar::ObjectReplacementCharacter)), format);
 
         if (segment.block) {
             QTextBlockFormat blockFormat = cursor.blockFormat();
@@ -244,15 +239,22 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
             cursor.setBlockFormat(blockFormat);
         }
     }
-    return maxImageWidth;
+    return widestNatural;
 }
 
 qreal renderIntoDocument(QTextDocument* document, const QString& markdown,
-                        const Options& options) {
+                        const Options& options, qreal textWidth) {
     if (!document) return 0.0;
     QVector<Segment> segments;
     const QString source = placeholderize(markdown, &segments);
     document->setMarkdown(source);
+
+    // Apply the width before injecting: the object handler measures against
+    // textWidth. When it is still unknown (the widget has no size yet),
+    // QTextEdit sets it on its next resize and the document re-lays the
+    // objects out, so nothing is lost.
+    if (textWidth > 0.0) document->setTextWidth(textWidth);
+
     return injectImages(document, segments, options);
 }
 

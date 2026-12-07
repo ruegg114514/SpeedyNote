@@ -271,24 +271,21 @@ void MarkdownNoteEntry::updatePreview() {
     } else {
         // Math ($...$ / $$...$$) is not part of Qt's Markdown dialect, so the
         // source is placeholderized first and the tokens are swapped for
-        // MicroTeX-rendered images afterwards.
+        // JKQTMathText-rendered document objects afterwards. Those objects fit
+        // themselves to the text column at layout time, so the preview keeps
+        // normal wrapping: no NoWrap, no widened document, no clipping.
         MarkdownMath::Options options;
         options.fontPx = 16;  // preview text is 13px; TeX em runs smaller
         options.color = isDarkMode ? QColor("#e6e6e6") : QColor("#1d2939");
         options.dpr = previewBrowser->devicePixelRatioF();
-        const qreal maxFormulaWidth = MarkdownMath::renderIntoDocument(
-            previewBrowser->document(), noteData.content, options);
+
+        previewBrowser->setLineWrapMode(QTextEdit::WidgetWidth);
+        previewBrowser->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+
         const int viewWidth = previewBrowser->viewport()->width();
-        if (viewWidth > 0) {
-            if (maxFormulaWidth > qreal(viewWidth)) {
-                previewBrowser->setLineWrapMode(QTextEdit::NoWrap);
-                previewBrowser->document()->setTextWidth(qCeil(maxFormulaWidth) + 6);
-                previewBrowser->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-            } else {
-                previewBrowser->setLineWrapMode(QTextEdit::WidgetWidth);
-                previewBrowser->document()->setTextWidth(viewWidth);
-            }
-        }
+        MarkdownMath::renderIntoDocument(previewBrowser->document(),
+                                         noteData.content, options,
+                                         viewWidth > 0 ? viewWidth : -1.0);
     }
     adjustPreviewHeight();
 }
@@ -304,11 +301,9 @@ void MarkdownNoteEntry::adjustPreviewHeight() {
         return;
     }
 
-    // updatePreview() switches to NoWrap and widens the document when a
-    // formula is wider than the viewport (horizontal scroll); only re-apply
-    // the viewport width in normal wrapping mode.
-    if (previewBrowser->lineWrapMode() != QTextEdit::NoWrap)
-        previewBrowser->document()->setTextWidth(viewportWidth);
+    // The preview always uses WidgetWidth now (formulas fit the column), so
+    // the document width simply tracks the viewport.
+    previewBrowser->document()->setTextWidth(viewportWidth);
     int docHeight = static_cast<int>(previewBrowser->document()->size().height())
                     + (previewBrowser->height() - previewBrowser->viewport()->height())
                     + 2;
@@ -485,7 +480,10 @@ bool MarkdownNoteEntry::eventFilter(QObject *obj, QEvent *event) {
         if (event->type() == QEvent::Resize && !m_adjustingHeight) {
             auto *re = static_cast<QResizeEvent *>(event);
             if (re->size().width() != re->oldSize().width()) {
-                QTimer::singleShot(0, this, &MarkdownNoteEntry::adjustPreviewHeight);
+                // Formula objects size themselves against the document's text
+                // width while the document is shaped, and Qt does not re-shape
+                // on a width change alone. Re-render so they refit the column.
+                QTimer::singleShot(0, this, &MarkdownNoteEntry::updatePreview);
             }
         }
     }

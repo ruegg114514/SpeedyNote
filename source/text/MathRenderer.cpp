@@ -1,21 +1,22 @@
 // ============================================================================
 // MathRenderer - LaTeX formula -> QImage, backed by JKQTMathText
 // ============================================================================
-// Two independent clipping sources had to be closed here:
+// Clipping history, and why this version does not trust reported sizes:
 //
-// 1. JKQTMathText::getSize() reports the node-tree width, which can be a few
-//    pixels short of where draw() actually stops (italic correction, \left/
-//    \right delimiters, operator limits). Allocating the image from getSize()
-//    cut the right edge off. We now draw on a generous canvas and crop to the
-//    x coordinate draw() returns.
+//  * MicroTeX (the original backend) addressed glyphs by TeX font codes that
+//    none of its fonts carried, so symbols came out as random latin glyphs.
+//  * JKQTMathText::getSize() reports the node-tree width, which is short of
+//    where draw() actually stops (italic correction, \left/\right delimiters,
+//    operator limits). Allocating the image from getSize() cut the right edge.
+//  * Cropping to the x coordinate draw() returns still clipped tall formulas
+//    (stacked limits) and a few wide ones, because the returned extent is not
+//    the painted extent either.
 //
-// 2. QTextImageHandler draws an image into the rect from QTextImageFormat,
-//    and QTextEdit in WidgetWidth mode forces the document width to the
-//    viewport, so an image wider than the viewport is clipped no matter what
-//    width the format asks for. AiChatPanel therefore switches to NoWrap +
-//    the widest formula width when a formula overflows (horizontal scroll).
-//
-// Contract with callers stays MathImage { image, widthPx, heightPx, depthPx }.
+// So this renderer measures nothing: it paints onto a canvas that is
+// deliberately larger than any estimate, then crops to the bounding box of
+// the actually painted (non-transparent) pixels. What was drawn is exactly
+// what ends up in the image, at 1:1 pixel scale (no devicePixelRatio games
+// with QTextImageHandler, which ignored it and drew the raw pixel size).
 // ============================================================================
 
 #include "MathRenderer.h"
@@ -49,6 +50,27 @@ QString cacheKey(const QString& latex, int fontPx, const QColor& color, qreal dp
         .arg(QString::number(dpr, 'f', 2));
 }
 
+/// Bounding box of all pixels with alpha above @p threshold, in image pixels.
+QRect paintedBounds(const QImage& image, int threshold = 6) {
+    int left = image.width();
+    int right = -1;
+    int top = image.height();
+    int bottom = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x) {
+            if (qAlpha(line[x]) > threshold) {
+                if (x < left) left = x;
+                if (x > right) right = x;
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+            }
+        }
+    }
+    if (right < left || bottom < top) return QRect();
+    return QRect(QPoint(left, top), QPoint(right, bottom));
+}
+
 }  // namespace
 
 MathImage MathRenderer::render(const QString& latex, int fontPx, const QColor& fg,
@@ -77,46 +99,44 @@ MathImage MathRenderer::render(const QString& latex, int fontPx, const QColor& f
 
     QImage probe(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter probePainter(&probe);
-    const QSizeF size = math.getSize(probePainter);
+    const QSizeF reported = math.getSize(probePainter);
     const double ascent = math.getAscent(probePainter);
     const double descent = math.getDescent(probePainter);
     probePainter.end();
-    if (size.width() <= 0.0 || size.height() <= 0.0) return out;
 
-    const qreal scale = qMax<qreal>(1.0, dpr);
-    const qreal margin = 4.0;   // logical px of breathing room on every side
+    // A generous canvas: 1.6x the reported width/height plus 160px, so items
+    // that overhang or stack (limits, enlarged delimiters, tall cases) still
+    // fit and we can crop to the painted box afterwards.
+    const qreal pad = 10.0;
+    const qreal canvasWidth = qMax<qreal>(reported.width() * 1.6 + 160.0, 320.0);
+    const qreal canvasHeight = qMax<qreal>(reported.height() * 1.6 + 160.0,
+                                           (ascent + descent) * 1.6 + 160.0);
 
-    // Draw on a canvas that is certainly large enough, then crop to the
-    // extent draw() returns. This removes getSize()'s underestimate entirely
-    // instead of guessing a padding value.
-    const qreal canvasWidth = size.width() + qMax<qreal>(120.0, size.width() * 0.5);
-    const qreal canvasHeight = qMax(size.height(), ascent + descent) + 80.0;
-
-    QImage canvas(qCeil(canvasWidth * scale), qCeil(canvasHeight * scale),
+    QImage canvas(qCeil(canvasWidth), qCeil(canvasHeight),
                   QImage::Format_ARGB32_Premultiplied);
-    canvas.setDevicePixelRatio(scale);
     canvas.fill(Qt::transparent);
 
     QPainter painter(&canvas);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
-    painter.scale(scale, scale);
-    painter.translate(margin, margin + ascent);
-    const double xend = math.draw(painter, 0.0, 0.0, false);
+    painter.translate(pad, pad + ascent);
+    math.draw(painter, 0.0, 0.0, false);
     painter.end();
 
-    const qreal contentWidth = qMax(size.width(), xend) + margin * 2.0;
-    const qreal contentHeight = qMax(size.height(), ascent + descent) + margin * 2.0;
-    if (contentWidth <= margin * 2.0 || contentHeight <= margin * 2.0) return out;
+    QRect bounds = paintedBounds(canvas);
+    if (bounds.isEmpty()) return out;
 
-    QImage image = canvas.copy(0, 0, qCeil(contentWidth * scale),
-                               qCeil(contentHeight * scale));
-    image.setDevicePixelRatio(scale);
+    // Keep a 2px transparent border so overhanging antialiased pixels are not
+    // clipped by the image edge when Qt draws it.
+    bounds.adjust(-2, -2, 2, 2);
+    bounds = bounds.intersected(canvas.rect());
+
+    QImage image = canvas.copy(bounds);
 
     out.image = image;
-    out.widthPx = contentWidth;
-    out.heightPx = contentHeight;
-    out.depthPx = descent + margin;
+    out.widthPx = bounds.width();
+    out.heightPx = bounds.height();
+    out.depthPx = qMax<qreal>(0.0, (pad + ascent) - (bounds.top() + 2));
     out.ok = true;
 
     renderCache().insert(key, CacheEntry{image, out.widthPx, out.heightPx, out.depthPx});
