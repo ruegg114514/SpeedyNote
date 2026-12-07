@@ -207,10 +207,10 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
 
     qreal requiredWidth = 0.0;
     for (const Segment& segment : segments) {
-        const MathImage math = MathRenderer::render(
+        const MathGeometry geometry = MathRenderer::measure(
             segment.latex, options.fontPx, options.color, options.dpr);
 
-        if (!math.ok) {
+        if (!geometry.ok) {
             // Restore the original source (with its own delimiters) rather
             // than swallowing the formula.
             QTextCursor cursor = findToken(document, segment.token);
@@ -225,9 +225,9 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
             // legibility floor; ask the caller for room instead of shrinking.
             // The reply is a document width, so add back the margins the
             // handler subtracts (plus a small slack) to actually gain space.
-            if (math.widthPx * MathTextObject::minimumScale() > usableWidth) {
+            if (geometry.width * MathTextObject::minimumScale() > usableWidth) {
                 const qreal documentWidth =
-                    math.widthPx + 2.0 * document->documentMargin() + 6.0;
+                    geometry.width + 2.0 * document->documentMargin() + 6.0;
                 requiredWidth = qMax(requiredWidth, documentWidth);
             }
         }

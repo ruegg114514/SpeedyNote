@@ -40,17 +40,24 @@ enum Property {
 /// loss of legibility is worse than a horizontal scrollbar.
 constexpr qreal kMinimumScale = 0.75;
 
-MathImage renderFor(const QTextFormat& format) {
-    const QString latex = format.property(LatexProperty).toString();
-    if (latex.isEmpty()) return MathImage{};
+/// Everything a formula needs, pulled out of its QTextCharFormat.
+struct MathSpec {
+    QString latex;
+    int     fontPx = 16;
+    QColor  color = QColor(Qt::black);
+    qreal   dpr = 1.0;
+};
 
+MathSpec specFor(const QTextFormat& format) {
+    MathSpec spec;
+    spec.latex = format.property(LatexProperty).toString();
     const int fontPx = format.property(FontPxProperty).toInt();
+    spec.fontPx = fontPx > 0 ? fontPx : 16;
     const QColor color = format.property(ColorProperty).value<QColor>();
+    if (color.isValid()) spec.color = color;
     const qreal dpr = format.property(DprProperty).toDouble();
-
-    return MathRenderer::render(latex, fontPx > 0 ? fontPx : 16,
-                                color.isValid() ? color : QColor(Qt::black),
-                                dpr > 0.0 ? dpr : 1.0);
+    spec.dpr = dpr > 0.0 ? dpr : 1.0;
+    return spec;
 }
 
 /// Width one line may use, or <= 0 when the document does not wrap at all.
@@ -73,36 +80,42 @@ MathObjectInterface* handler() {
 
 QSizeF MathObjectInterface::intrinsicSize(QTextDocument* document, int,
                                          const QTextFormat& format) {
-    const MathImage image = renderFor(format);
-    if (!image.ok || image.widthPx <= 0.0 || image.heightPx <= 0.0) return QSizeF();
+    const MathSpec spec = specFor(format);
+    if (spec.latex.isEmpty()) return QSizeF();
+
+    // The box is the measured painted extent, never getSize(): an
+    // under-reported box is what used to clip the right edge of a formula.
+    const MathGeometry geometry =
+        MathRenderer::measure(spec.latex, spec.fontPx, spec.color, spec.dpr);
+    if (!geometry.ok) return QSizeF();
 
     const qreal available = availableWidth(document);
-    if (available <= 0.0 || image.widthPx <= available)
-        return QSizeF(image.widthPx, image.heightPx);
+    if (available <= 0.0 || geometry.width <= available)
+        return QSizeF(geometry.width, geometry.height);
 
-    // Wider than the column. An inline object cannot be wrapped and a
-    // QTextDocument does not scale images, so fitting it is the only way to
-    // keep every glyph on screen — as long as it stays legible.
-    const qreal scale = available / image.widthPx;
+    // Wider than the column. An inline object cannot be wrapped, so fitting it
+    // is the only way to keep every glyph on screen — as long as it stays
+    // legible.
+    const qreal scale = available / geometry.width;
     const bool mayOverflow = format.property(AllowOverflowProperty).toBool();
     if (scale < kMinimumScale && mayOverflow) {
         // Keep the natural size and let the caller widen the document: a
         // formula squeezed to 40% is unreadable, and a horizontal scrollbar is
         // the better trade there.
-        return QSizeF(image.widthPx, image.heightPx);
+        return QSizeF(geometry.width, geometry.height);
     }
-    return QSizeF(available, qMax<qreal>(1.0, image.heightPx * scale));
+    return QSizeF(available, qMax<qreal>(1.0, geometry.height * scale));
 }
 
 void MathObjectInterface::drawObject(QPainter* painter, const QRectF& rect,
                                      QTextDocument*, int, const QTextFormat& format) {
-    const MathImage image = renderFor(format);
-    if (!image.ok) return;
+    const MathSpec spec = specFor(format);
+    if (spec.latex.isEmpty()) return;
 
-    painter->save();
-    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
-    painter->drawImage(rect, image.image);
-    painter->restore();
+    // Vector glyphs fitted to the reserved rect. The measured box carries a
+    // transparent border, so the ink — antialiased edges included — stays
+    // inside it and nothing is clipped.
+    MathRenderer::paint(painter, rect, spec.latex, spec.fontPx, spec.color);
 }
 
 namespace MathTextObject {
