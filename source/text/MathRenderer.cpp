@@ -91,7 +91,12 @@ std::shared_ptr<JKQTMathText> createMath(const QString& latex, int fontPx,
     // flattened first — LaTeX line breaks are "\\", not "\n".
     QString source = latex;
     source.replace(QLatin1Char('\n'), QLatin1Char(' '));
-    if (!math->parse(source, JKQTMathText::ParseOptions())) return nullptr;
+    // The non-template overload: the templated one cannot deduce its parser
+    // argument here. LatexParser is the default, spelled out for clarity.
+    if (!math->parse(source, JKQTMathText::LatexParser,
+                     JKQTMathText::ParseOptions())) {
+        return nullptr;
+    }
     return math;
 }
 
