@@ -170,18 +170,26 @@ MathGeometry MathRenderer::measure(const QString& latex, int fontPx,
 bool MathRenderer::paint(QPainter* painter, const QRectF& rect, const QString& latex,
                          int fontPx, const QColor& fg) {
     if (!painter || latex.trimmed().isEmpty()) return false;
+    if (!(rect.width() > 0.0) || !(rect.height() > 0.0)) return false;
 
     const MathGeometry geometry = measure(latex, fontPx, fg, 1.0);
-    if (!geometry.ok) return false;
+    if (!geometry.ok || geometry.width <= 0.0) return false;
 
-    QHash<QString, CacheEntry>& cache = renderCache();
-    auto it = cache.find(cacheKey(latex, fontPx, fg));
-    if (it == cache.end() || !it->math) return false;
+    // Hold the parsed formula by value: the render cache can evict it below and
+    // the iterator would then point at freed memory.
+    std::shared_ptr<JKQTMathText> math;
+    {
+        QHash<QString, CacheEntry>& cache = renderCache();
+        auto it = cache.constFind(cacheKey(latex, fontPx, fg));
+        if (it == cache.constEnd() || !it->math) return false;
+        math = it->math;
+    }
 
     const qreal scale = rect.width() / geometry.width;
-    if (scale <= 0.0) return false;
+    if (!(scale > 0.0)) return false;
 
     const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+    if (!(dpr > 0.0)) return false;
 
     // Draw the vector tree once per (formula, size, device ratio) into a page
     // at device resolution, then blit it. Scrolling repaints the visible
@@ -194,12 +202,26 @@ bool MathRenderer::paint(QPainter* painter, const QRectF& rect, const QString& l
         .arg(qRound(dpr * 100));
 
     QHash<QString, QImage>& surfaces = paintCache();
-    auto surface = surfaces.constFind(key);
-    if (surface == surfaces.constEnd()) {
-        QImage image(qCeil(rect.width() * dpr), qCeil(rect.height() * dpr),
-                     QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::transparent);
 
+    auto cached = surfaces.constFind(key);
+    if (cached != surfaces.constEnd()) {
+        painter->drawImage(rect.topLeft(), cached.value());
+        return true;
+    }
+
+    const int pixelWidth = qCeil(rect.width() * dpr);
+    const int pixelHeight = qCeil(rect.height() * dpr);
+    // A degenerate or absurd rect must not reach QImage/QPainter.
+    if (pixelWidth <= 0 || pixelHeight <= 0
+        || pixelWidth > 8192 || pixelHeight > 8192) {
+        return false;
+    }
+
+    QImage image(pixelWidth, pixelHeight, QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull()) return false;
+    image.fill(Qt::transparent);
+
+    {
         QPainter page(&image);
         page.setRenderHint(QPainter::Antialiasing, true);
         page.setRenderHint(QPainter::TextAntialiasing, true);
@@ -209,15 +231,17 @@ bool MathRenderer::paint(QPainter* painter, const QRectF& rect, const QString& l
         // inside the rect — antialiased edges included.
         page.translate(geometry.originX * scale, geometry.ascent * scale);
         page.scale(scale, scale);
-        it->math->draw(page, 0.0, 0.0, false);
-        page.end();
-
-        image.setDevicePixelRatio(dpr);
-        surface = surfaces.insert(key, image);
-        while (surfaces.size() > kPaintCacheLimit) surfaces.erase(surfaces.begin());
+        math->draw(page, 0.0, 0.0, false);
     }
 
-    painter->drawImage(rect.topLeft(), surface.value());
+    image.setDevicePixelRatio(dpr);
+    surfaces.insert(key, image);
+    // Erase without holding any iterator: QHash invalidates all of them, and a
+    // stale one here is a use-after-free (this crashed while dragging the
+    // panel, because every width produced a new key until the cache filled).
+    while (surfaces.size() > kPaintCacheLimit) surfaces.erase(surfaces.begin());
+
+    painter->drawImage(rect.topLeft(), image);
     return true;
 }
 
