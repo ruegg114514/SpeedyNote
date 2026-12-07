@@ -18,9 +18,12 @@
 //
 // Each span becomes a MathTextObject document object (QTextObjectInterface),
 // NOT a fixed-size inline image: the object asks the handler how wide it may be
-// at layout time, so a formula wider than the text column is fitted to it
-// instead of being clipped. Callers therefore keep normal word wrapping and do
-// not need NoWrap, horizontal scrollbars or a document width of their own.
+// at layout time and fits itself to the column. A formula that would have to be
+// shrunk below MathTextObject::minimumScale() keeps its natural size instead,
+// and injectImages() reports the document width that needs — the caller widens
+// the document and the view scrolls horizontally, so long formulas stay
+// readable. Callers that cannot scroll set Options::allowOverflow = false and
+// always get a fitted formula.
 //
 // Callers keep their existing document setup (fonts, colours, text width,
 // alignment); only two calls are added:
@@ -59,6 +62,11 @@ struct Options {
     int    fontPx = 16;          ///< Formula size, matched to the body text.
     QColor color  = Qt::black;   ///< Theme foreground colour.
     qreal  dpr    = 1.0;         ///< Device pixel ratio.
+    /// When true a formula too wide to stay legible at the column width keeps
+    /// its natural size and the caller widens the document (horizontal scroll).
+    /// When false it is always squeezed to the column, for callers that cannot
+    /// scroll (a text box drawn at a fixed size).
+    bool   allowOverflow = true;
 };
 
 /**
@@ -83,8 +91,10 @@ QString placeholderize(const QString& markdown, QVector<Segment>* segments);
  * does not re-shape a document: a resizable caller must re-render its markdown
  * on a width change (see AiChatPanel / MarkdownNoteEntry).
  *
- * @return The widest formula in logical pixels at its natural size, for
- *         diagnostics only. Callers no longer need it to size the document.
+ * @return 0 when every formula fits the current text width. Otherwise the
+ *         document width (logical pixels, margins excluded) that the widest
+ *         "keep natural size" formula needs: set it with setTextWidth() and let
+ *         the view scroll horizontally.
  */
 qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
                    const Options& options);
@@ -92,6 +102,9 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
 /// Convenience helper: placeholderize, setMarkdown, apply @p textWidth (when
 /// positive) and inject in one call. Applying the width between the two steps
 /// matters: it is what the object handler measures against.
+///
+/// @return The extra document width a too-wide formula needs (see
+///         injectImages()); 0 when the current width is enough.
 qreal renderIntoDocument(QTextDocument* document, const QString& markdown,
                          const Options& options, qreal textWidth = -1.0);
 

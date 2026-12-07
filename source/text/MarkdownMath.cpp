@@ -198,7 +198,14 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
     // object out, otherwise QTextDocument draws nothing for it.
     MathTextObject::registerOn(document);
 
-    qreal widestNatural = 0.0;
+    // Width the objects may use. A formula that would have to shrink below
+    // MathTextObject::minimumScale() keeps its natural size instead, and the
+    // caller has to widen the document for it.
+    qreal usableWidth = 0.0;
+    if (document->textWidth() > 0.0)
+        usableWidth = document->textWidth() - 2.0 * document->documentMargin() - 2.0;
+
+    qreal requiredWidth = 0.0;
     for (const Segment& segment : segments) {
         const MathImage math = MathRenderer::render(
             segment.latex, options.fontPx, options.color, options.dpr);
@@ -212,7 +219,18 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
             }
             continue;
         }
-        if (math.widthPx > widestNatural) widestNatural = math.widthPx;
+
+        if (options.allowOverflow && usableWidth > 0.0) {
+            // The formula overflows once its fitted width would drop below the
+            // legibility floor; ask the caller for room instead of shrinking.
+            // The reply is a document width, so add back the margins the
+            // handler subtracts (plus a small slack) to actually gain space.
+            if (math.widthPx * MathTextObject::minimumScale() > usableWidth) {
+                const qreal documentWidth =
+                    math.widthPx + 2.0 * document->documentMargin() + 6.0;
+                requiredWidth = qMax(requiredWidth, documentWidth);
+            }
+        }
 
         QTextCursor cursor = findToken(document, segment.token);
         if (cursor.isNull()) continue;
@@ -224,7 +242,8 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
         // the column is fitted to it instead of being clipped (see
         // MathTextObject.h for the full reasoning).
         QTextCharFormat format = MathTextObject::formatFor(
-            segment.latex, options.fontPx, options.color, options.dpr);
+            segment.latex, options.fontPx, options.color, options.dpr,
+            options.allowOverflow);
         // QTextCharFormat pins an inline object to the baseline, which would
         // sit a formula with a real descent too high. Centring it in the line
         // is the best Qt offers without a custom line breaker.
@@ -239,7 +258,7 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
             cursor.setBlockFormat(blockFormat);
         }
     }
-    return widestNatural;
+    return requiredWidth;
 }
 
 qreal renderIntoDocument(QTextDocument* document, const QString& markdown,

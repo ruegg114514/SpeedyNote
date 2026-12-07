@@ -272,20 +272,28 @@ void MarkdownNoteEntry::updatePreview() {
         // Math ($...$ / $$...$$) is not part of Qt's Markdown dialect, so the
         // source is placeholderized first and the tokens are swapped for
         // JKQTMathText-rendered document objects afterwards. Those objects fit
-        // themselves to the text column at layout time, so the preview keeps
-        // normal wrapping: no NoWrap, no widened document, no clipping.
+        // themselves to the text column at layout time; a formula too long to
+        // stay legible when fitted keeps its natural size and widens the
+        // document instead of being clipped.
         MarkdownMath::Options options;
         options.fontPx = 16;  // preview text is 13px; TeX em runs smaller
         options.color = isDarkMode ? QColor("#e6e6e6") : QColor("#1d2939");
         options.dpr = previewBrowser->devicePixelRatioF();
+        options.allowOverflow = true;
 
         previewBrowser->setLineWrapMode(QTextEdit::WidgetWidth);
-        previewBrowser->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
         const int viewWidth = previewBrowser->viewport()->width();
-        MarkdownMath::renderIntoDocument(previewBrowser->document(),
-                                         noteData.content, options,
-                                         viewWidth > 0 ? viewWidth : -1.0);
+        const qreal required = MarkdownMath::renderIntoDocument(
+            previewBrowser->document(), noteData.content, options,
+            viewWidth > 0 ? viewWidth : -1.0);
+
+        if (required > 0.0) {
+            previewBrowser->document()->setTextWidth(qCeil(required));
+            previewBrowser->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        } else {
+            previewBrowser->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        }
     }
     adjustPreviewHeight();
 }
@@ -301,9 +309,11 @@ void MarkdownNoteEntry::adjustPreviewHeight() {
         return;
     }
 
-    // The preview always uses WidgetWidth now (formulas fit the column), so
-    // the document width simply tracks the viewport.
-    previewBrowser->document()->setTextWidth(viewportWidth);
+    // The preview normally tracks the viewport. When updatePreview() widened
+    // the document for a long formula, keep that width: resetting it here would
+    // clip the formula again.
+    if (previewBrowser->document()->textWidth() < viewportWidth)
+        previewBrowser->document()->setTextWidth(viewportWidth);
     int docHeight = static_cast<int>(previewBrowser->document()->size().height())
                     + (previewBrowser->height() - previewBrowser->viewport()->height())
                     + 2;

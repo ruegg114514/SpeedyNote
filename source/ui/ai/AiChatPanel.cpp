@@ -209,16 +209,25 @@ public:
         options.fontPx = m_markdownFontPx;
         options.color = m_markdownColor;
         options.dpr = devicePixelRatioF();
+        options.allowOverflow = true;
 
         // Formulas are QTextObjectInterface objects: they ask the document how
         // wide they may be at layout time and fit themselves to that column.
-        // So normal word wrapping is always on, the document is never widened
-        // and there is no horizontal scrollbar to fight with.
+        // A formula too long to stay legible when fitted keeps its natural
+        // size and the document is widened for it, so nothing is clipped and
+        // long formulas are not shrunk to an unreadable size.
         m_body->setLineWrapMode(QTextEdit::WidgetWidth);
-        m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
-        MarkdownMath::renderIntoDocument(m_body->document(), m_markdown, options,
-                                         bodyWidth());
+        const qreal required = MarkdownMath::renderIntoDocument(
+            m_body->document(), m_markdown, options, bodyWidth());
+
+        if (required > 0.0) {
+            m_body->document()->setTextWidth(qCeil(required));
+            m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        } else {
+            m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        }
+
         adjustBodyHeight();
     }
 

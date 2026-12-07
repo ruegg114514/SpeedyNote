@@ -33,7 +33,12 @@ enum Property {
     FontPxProperty,
     ColorProperty,
     DprProperty,
+    AllowOverflowProperty,
 };
+
+/// Below this fraction of its natural size a formula is no longer shrunk: the
+/// loss of legibility is worse than a horizontal scrollbar.
+constexpr qreal kMinimumScale = 0.75;
 
 MathImage renderFor(const QTextFormat& format) {
     const QString latex = format.property(LatexProperty).toString();
@@ -76,9 +81,16 @@ QSizeF MathObjectInterface::intrinsicSize(QTextDocument* document, int,
         return QSizeF(image.widthPx, image.heightPx);
 
     // Wider than the column. An inline object cannot be wrapped and a
-    // QTextDocument does not scale images, so clipping would be the only other
-    // outcome; fitting it keeps every glyph on screen.
+    // QTextDocument does not scale images, so fitting it is the only way to
+    // keep every glyph on screen — as long as it stays legible.
     const qreal scale = available / image.widthPx;
+    const bool mayOverflow = format.property(AllowOverflowProperty).toBool();
+    if (scale < kMinimumScale && mayOverflow) {
+        // Keep the natural size and let the caller widen the document: a
+        // formula squeezed to 40% is unreadable, and a horizontal scrollbar is
+        // the better trade there.
+        return QSizeF(image.widthPx, image.heightPx);
+    }
     return QSizeF(available, qMax<qreal>(1.0, image.heightPx * scale));
 }
 
@@ -95,14 +107,19 @@ void MathObjectInterface::drawObject(QPainter* painter, const QRectF& rect,
 
 namespace MathTextObject {
 
+qreal minimumScale() {
+    return kMinimumScale;
+}
+
 QTextCharFormat formatFor(const QString& latex, int fontPx, const QColor& color,
-                          qreal dpr) {
+                          qreal dpr, bool allowOverflow) {
     QTextCharFormat format;
     format.setObjectType(objectType());
     format.setProperty(LatexProperty, latex);
     format.setProperty(FontPxProperty, fontPx);
     format.setProperty(ColorProperty, color);
     format.setProperty(DprProperty, dpr);
+    format.setProperty(AllowOverflowProperty, allowOverflow);
     return format;
 }
 

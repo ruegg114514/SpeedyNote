@@ -520,6 +520,10 @@ std::unique_ptr<TextBoxLayoutResult> TextBoxObject::buildLayout(
         mathOptions.fontPx = baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16;
         mathOptions.color = input.fontColor.isValid() ? input.fontColor : QColor(60, 60, 60);
         mathOptions.dpr = 1.0;
+        // A text box is drawn at a fixed size and cannot scroll, so a formula
+        // must always fit its column; keep every glyph on screen even when
+        // that means shrinking it past the usual legibility floor.
+        mathOptions.allowOverflow = false;
         QVector<MarkdownMath::Segment> mathSegments;
 
         result->document->setDefaultFont(baseFont);
@@ -548,6 +552,10 @@ std::unique_ptr<TextBoxLayoutResult> TextBoxObject::buildLayout(
         mathOptions.fontPx = baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16;
         mathOptions.color = input.fontColor.isValid() ? input.fontColor : QColor(60, 60, 60);
         mathOptions.dpr = 1.0;
+        // A text box is drawn at a fixed size and cannot scroll, so a formula
+        // must always fit its column; keep every glyph on screen even when
+        // that means shrinking it past the usual legibility floor.
+        mathOptions.allowOverflow = false;
         QVector<MarkdownMath::Segment> mathSegments;
 
         result->document->setMarkdown(
