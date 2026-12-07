@@ -36,6 +36,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QScrollArea;
+class QShowEvent;
 class QTextEdit;
 class QResizeEvent;
 class QTimer;
@@ -77,6 +78,7 @@ signals:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private slots:
     void sendCurrentText();
@@ -139,6 +141,9 @@ private:
 
     bool             m_darkMode = false;
     bool             m_streaming = false;
+    /// Formula pixel size used by the last render, so a change to the setting
+    /// (设置 → AI → 公式字号) can re-render the transcript on the next show.
+    int              m_lastMathFontPx = 0;
 
     // header
     QPushButton* m_convButton = nullptr;

@@ -7,6 +7,7 @@
 #include "core/Page.h"              // Phase P.4.6: For thumbnail rendering
 #include "core/PalmRejectionSettings.h"
 #include "ai/AiSettings.h"  // Anti-mistouch guards (configurable)
+#include "text/MathTextSettings.h"
 #include "core/ViewportPerfSettings.h"   // Gesture snapshot resolution knob
 #include "layers/VectorLayer.h"     // Phase P.4.6: For thumbnail rendering
 #include <QPainter>                 // Phase P.4.6: For thumbnail rendering
@@ -5865,6 +5866,7 @@ void MainWindow::loadUserSettings() {
     // value the toolbar just pushed.
     palmRejection().load();
     aiSettings().load();
+    mathTextSettings().load();
 
     // Block manual zoom: off by default, which is how the app behaved before
     // the button existed. It used to be stored under its own key; adopt that

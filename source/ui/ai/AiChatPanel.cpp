@@ -5,6 +5,7 @@
 #include "../../ai/AiStore.h"
 #include "../../core/Document.h"
 #include "../../text/MarkdownMath.h"
+#include "../../text/MathTextSettings.h"
 
 #include <QAction>
 #include <QApplication>
@@ -216,7 +217,10 @@ public:
         m_body->document()->setDefaultFont(font);
 
         MarkdownMath::Options options;
-        options.fontPx = m_markdownFontPx;
+        // Formulas are drawn at a multiple of the body size: a Latin formula's
+        // x-height is about half a CJK glyph's visual height, so matching the
+        // nominal size reads as "too small". Tunable in 设置 → AI.
+        options.fontPx = mathTextSettings().fontPxFor(m_markdownFontPx);
         options.color = m_markdownColor;
         options.dpr = devicePixelRatioF();
         options.allowOverflow = true;
@@ -376,6 +380,7 @@ AiChatPanel::AiChatPanel(QWidget* parent)
 
     setupUi();
     applyStyle();
+    m_lastMathFontPx = mathTextSettings().fontPxFor(kBodyFontPx);
 
     // Kinetic tail for touch scrolling: the drag itself is applied directly to
     // the scrollbar, this timer only carries the momentum after release.
@@ -1315,4 +1320,16 @@ void AiChatPanel::resizeEvent(QResizeEvent* event) {
         });
     }
     m_layoutRefreshTimer->start();
+}
+
+void AiChatPanel::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+
+    // Pick up a change to 设置 → AI → 公式字号 without a restart: the
+    // transcript is rebuilt the next time the panel is shown.
+    const int fontSize = mathTextSettings().fontPxFor(kBodyFontPx);
+    if (fontSize != m_lastMathFontPx) {
+        m_lastMathFontPx = fontSize;
+        if (!m_conversation.messages.isEmpty()) renderMessages();
+    }
 }

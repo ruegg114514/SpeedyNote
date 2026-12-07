@@ -1,6 +1,7 @@
 #include "TextBoxObject.h"
 
 #include "../text/MarkdownMath.h"
+#include "../text/MathTextSettings.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QFontInfo>
@@ -517,7 +518,8 @@ std::unique_ptr<TextBoxLayoutResult> TextBoxObject::buildLayout(
 
     if (result->versioned) {
         MarkdownMath::Options mathOptions;
-        mathOptions.fontPx = baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16;
+        mathOptions.fontPx = mathTextSettings().fontPxFor(
+            baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16);
         mathOptions.color = input.fontColor.isValid() ? input.fontColor : QColor(60, 60, 60);
         mathOptions.dpr = 1.0;
         // A text box is drawn at a fixed size and cannot scroll, so a formula
@@ -549,7 +551,8 @@ std::unique_ptr<TextBoxLayoutResult> TextBoxObject::buildLayout(
     // Keep the legacy document setup order and scaling semantics intact.
     if (useMarkdown) {
         MarkdownMath::Options mathOptions;
-        mathOptions.fontPx = baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16;
+        mathOptions.fontPx = mathTextSettings().fontPxFor(
+            baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16);
         mathOptions.color = input.fontColor.isValid() ? input.fontColor : QColor(60, 60, 60);
         mathOptions.dpr = 1.0;
         // A text box is drawn at a fixed size and cannot scroll, so a formula

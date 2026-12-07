@@ -1,5 +1,6 @@
 #include "MarkdownNoteEntry.h"
 #include "MarkdownMath.h"
+#include "MathTextSettings.h"
 #include "../../markdown/qmarkdowntextedit.h"
 #include <QTextBrowser>
 #include <QTextDocument>
@@ -276,7 +277,10 @@ void MarkdownNoteEntry::updatePreview() {
         // stay legible when fitted keeps its natural size and widens the
         // document instead of being clipped.
         MarkdownMath::Options options;
-        options.fontPx = 16;  // preview text is 13px; TeX em runs smaller
+        // Formulas are drawn at a multiple of the body size: a Latin formula's
+        // x-height is about half a CJK glyph's visual height, so matching the
+        // nominal size reads as "too small". Tunable in 设置 → AI.
+        options.fontPx = mathTextSettings().fontPxFor(13);  // preview text is 13px
         options.color = isDarkMode ? QColor("#e6e6e6") : QColor("#1d2939");
         options.dpr = previewBrowser->devicePixelRatioF();
         options.allowOverflow = true;

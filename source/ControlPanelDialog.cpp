@@ -51,6 +51,7 @@
 #include "core/PalmRejectionSettings.h"
 #include "ai/AiSettings.h"
 #include "core/ViewportPerfSettings.h"
+#include "text/MathTextSettings.h"
 
 // Android/iOS keyboard fix (BUG-A001)
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
@@ -2303,6 +2304,19 @@ void ControlPanelDialog::createStylusTab() {
     aiTempSpin->setValue(aiSettings().temperature);
     aiForm->addRow(tr("温度"), aiTempSpin);
 
+    // Formula size relative to the body text. A Latin formula's x-height is
+    // about half a CJK glyph's visual height at the same nominal size, so 100%
+    // reads as "the formula is too small"; 120% is the default.
+    auto* aiMathScaleSpin = new QSpinBox(aiTab);
+    aiMathScaleSpin->setRange(80, 200);
+    aiMathScaleSpin->setSingleStep(5);
+    aiMathScaleSpin->setSuffix(QStringLiteral("%"));
+    aiMathScaleSpin->setToolTip(
+        tr("公式相对正文字号的比例。100% 时公式看起来会比中文小，"
+           "因为拉丁字母的视觉高度只有中文字的一半左右。"));
+    aiMathScaleSpin->setValue(qRound(mathTextSettings().fontScale * 100));
+    aiForm->addRow(tr("公式字号（相对正文）"), aiMathScaleSpin);
+
     aiLayout->addLayout(aiForm);
 
     aiLayout->addWidget(new QLabel(tr("系统提示词"), aiTab));
@@ -2323,7 +2337,8 @@ void ControlPanelDialog::createStylusTab() {
     aiLayout->addStretch();
 
     auto saveAi = [aiBaseUrlEdit, aiModelEdit, aiKeyEdit, aiStreamCheck,
-                   aiMaxTokensSpin, aiTempSpin, aiSystemEdit, aiShotEdit]() {
+                   aiMaxTokensSpin, aiTempSpin, aiSystemEdit, aiShotEdit,
+                   aiMathScaleSpin]() {
         AiSettings& s = aiSettings();
         s.baseUrl = aiBaseUrlEdit->text().trimmed();
         s.model = aiModelEdit->text().trimmed();
@@ -2334,6 +2349,11 @@ void ControlPanelDialog::createStylusTab() {
         s.systemPrompt = aiSystemEdit->toPlainText();
         s.defaultShotPrompt = aiShotEdit->toPlainText();
         s.save();
+
+        MathTextSettings& math = mathTextSettings();
+        math.fontScale = aiMathScaleSpin->value() / 100.0;
+        math.clamp();
+        math.save();
     };
     connect(aiBaseUrlEdit, &QLineEdit::editingFinished, this, saveAi);
     connect(aiModelEdit, &QLineEdit::editingFinished, this, saveAi);
@@ -2343,6 +2363,8 @@ void ControlPanelDialog::createStylusTab() {
             this, [saveAi](int) { saveAi(); });
     connect(aiTempSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
             this, [saveAi](double) { saveAi(); });
+    connect(aiMathScaleSpin, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, [saveAi](int) { saveAi(); });
     connect(aiSystemEdit, &QTextEdit::textChanged, this, saveAi);
     connect(aiShotEdit, &QTextEdit::textChanged, this, saveAi);
 
