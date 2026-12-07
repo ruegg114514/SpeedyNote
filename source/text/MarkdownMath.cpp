@@ -78,6 +78,22 @@ bool acceptableBody(const QString& body, bool block) {
         && !body.contains(QLatin1Char('\n'));
 }
 
+/// Rewrite a display formula so its fractions are typeset at display size.
+///
+/// JKQTMathText has no notion of display vs text style: it treats \frac as
+/// \tfrac and shrinks the numerator and denominator to 0.7x. LaTeX — and the
+/// KaTeX/MathJax rendering this is compared against — keeps them at full size
+/// inside $$...$$, which is why fractions in display formulas looked smaller
+/// than the surrounding text. \dfrac is the exact instruction for that, the
+/// parser knows it, and draw() does not downgrade it.
+///
+/// Inline math is left alone: a small fraction is correct there.
+QString displayLatex(const QString& latex) {
+    QString out = latex;
+    out.replace(QLatin1String("\\frac"), QLatin1String("\\dfrac"));
+    return out;
+}
+
 }  // namespace
 
 QString placeholderize(const QString& markdown, QVector<Segment>* segments) {
@@ -207,8 +223,13 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
 
     qreal requiredWidth = 0.0;
     for (const Segment& segment : segments) {
+        // Display formulas get \dfrac so their fractions keep the body size;
+        // see displayLatex().
+        const QString latex = segment.block ? displayLatex(segment.latex)
+                                            : segment.latex;
+
         const MathGeometry geometry = MathRenderer::measure(
-            segment.latex, options.fontPx, options.color, options.dpr);
+            latex, options.fontPx, options.color, options.dpr);
 
         if (!geometry.ok) {
             // Restore the original source (with its own delimiters) rather
@@ -242,7 +263,7 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
         // the column is fitted to it instead of being clipped (see
         // MathTextObject.h for the full reasoning).
         QTextCharFormat format = MathTextObject::formatFor(
-            segment.latex, options.fontPx, options.color, options.dpr,
+            latex, options.fontPx, options.color, options.dpr,
             options.allowOverflow);
         // QTextCharFormat pins an inline object to the baseline, which would
         // sit a formula with a real descent too high. Centring it in the line
