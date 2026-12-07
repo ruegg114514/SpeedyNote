@@ -1,11 +1,11 @@
 #include "AiChatPanel.h"
 
-#include "ai/AiClient.h"
-#include "ai/AiSettings.h"
-#include "ai/AiStore.h"
-#include "core/Document.h"
-#include "core/MarkdownNote.h"
-#include "text/MarkdownMath.h"
+#include "../../ai/AiClient.h"
+#include "../../ai/AiSettings.h"
+#include "../../ai/AiStore.h"
+#include "../../core/Document.h"
+#include "../../core/MarkdownNote.h"
+#include "../../text/MarkdownMath.h"
 
 #include <QAction>
 #include <QApplication>

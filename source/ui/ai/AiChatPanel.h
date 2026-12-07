@@ -20,7 +20,7 @@
 #include <QVector>
 #include <QWidget>
 
-#include "ai/AiTypes.h"
+#include "../../ai/AiTypes.h"
 
 class AiClient;
 class Document;
