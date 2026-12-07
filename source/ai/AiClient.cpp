@@ -105,6 +105,26 @@ AiClient::AiClient(QObject* parent)
     m_retryTimer = new QTimer(this);
     m_retryTimer->setSingleShot(true);
     connect(m_retryTimer, &QTimer::timeout, this, &AiClient::startAttempt);
+
+    // A provider may send finish_reason and then a usage block before closing;
+    // give it a moment, then finish on our own.
+    m_streamFiniTimer = new QTimer(this);
+    m_streamFiniTimer->setSingleShot(true);
+    m_streamFiniTimer->setInterval(1500);
+    connect(m_streamFiniTimer, &QTimer::timeout, this, &AiClient::completeStream);
+
+    // Last resort: a stream that goes silent and never closes.
+    m_idleTimer = new QTimer(this);
+    m_idleTimer->setSingleShot(true);
+    m_idleTimer->setInterval(90000);
+    connect(m_idleTimer, &QTimer::timeout, this, [this]() {
+        if (m_finished) return;
+        if (!m_text.trimmed().isEmpty()) {
+            completeStream();
+        } else {
+            finishFailure(tr("AI 长时间没有返回内容。"));
+        }
+    });
 }
 
 AiClient::~AiClient() {
@@ -199,10 +219,20 @@ void AiClient::startAttempt() {
     m_text.clear();
     m_buffer.clear();
     m_thinkPending.clear();
+    m_finishReason.clear();
     m_inThinking = false;
     m_streaming = settings.stream;
     m_finished = false;
     ++m_attempt;
+
+    if (m_streamFiniTimer) m_streamFiniTimer->stop();
+    // The watchdog only applies to streaming: a non-streaming request has a
+    // transfer timeout of its own and a slow reasoning model may legitimately
+    // take longer than the idle window before its single response arrives.
+    if (m_idleTimer) {
+        if (m_streaming) m_idleTimer->start();
+        else m_idleTimer->stop();
+    }
 
     m_reply = m_nam->post(request, buildBody(m_conversation));
     connect(m_reply, &QNetworkReply::readyRead, this, &AiClient::onReadyRead);
@@ -211,6 +241,8 @@ void AiClient::startAttempt() {
 
 void AiClient::abort() {
     if (m_retryTimer) m_retryTimer->stop();
+    if (m_streamFiniTimer) m_streamFiniTimer->stop();
+    if (m_idleTimer) m_idleTimer->stop();
     m_retryPending = false;
 
     if (!m_reply) {
@@ -223,6 +255,32 @@ void AiClient::abort() {
     reply->disconnect(this);
     reply->abort();
     reply->deleteLater();
+}
+
+void AiClient::completeStream() {
+    if (m_finished) return;
+
+    if (m_streamFiniTimer) m_streamFiniTimer->stop();
+    if (m_idleTimer) m_idleTimer->stop();
+
+    // Detach before aborting so a late finished() cannot re-parse the body.
+    if (m_reply) {
+        QNetworkReply* reply = m_reply;
+        m_reply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+    }
+
+    if (m_text.trimmed().isEmpty()) {
+        finishFailure(tr("AI 返回了空回答。"));
+        return;
+    }
+
+    if (m_finishReason == QLatin1String("length")) {
+        m_text += QStringLiteral("\n\n*（回答达到 max_tokens 上限，已被截断）*");
+    }
+    finishSuccess();
 }
 
 bool AiClient::retryableStatus(int httpStatus) {
@@ -322,12 +380,21 @@ void AiClient::onReadyRead() {
 }
 
 void AiClient::handleSseLine(const QByteArray& rawLine) {
+    if (m_finished) return;
+
     QByteArray line = rawLine.trimmed();
     if (line.isEmpty() || line.startsWith(':')) return;  // comment / keep-alive
     if (!line.startsWith("data:")) return;
     line = line.mid(5).trimmed();
     if (line.isEmpty()) return;
-    if (line == "[DONE]") return;  // completion is signalled by finished()
+
+    if (line == "[DONE]") {
+        // Do not wait for the connection to close: plenty of gateways keep an
+        // SSE socket open after the terminator, and waiting left the panel on
+        // "正在回答" until the transfer timeout.
+        completeStream();
+        return;
+    }
 
     const QJsonDocument doc = QJsonDocument::fromJson(line);
     if (!doc.isObject()) return;
@@ -335,6 +402,15 @@ void AiClient::handleSseLine(const QByteArray& rawLine) {
     const QJsonArray choices = doc.object().value(QStringLiteral("choices")).toArray();
     if (choices.isEmpty()) return;
     const QJsonObject choice = choices.first().toObject();
+
+    // "length" means the answer was cut at max_tokens; "stop" is normal. The
+    // stream may also end here without a [DONE] and without closing.
+    const QJsonValue finish = choice.value(QStringLiteral("finish_reason"));
+    if (finish.isString() && !finish.toString().isEmpty()) {
+        m_finishReason = finish.toString();
+        if (m_streamFiniTimer) m_streamFiniTimer->start();
+    }
+
     const QJsonObject delta = choice.value(QStringLiteral("delta")).toObject();
     const QString raw = contentToString(delta.value(QStringLiteral("content")));
     if (raw.isEmpty()) return;
@@ -345,6 +421,7 @@ void AiClient::handleSseLine(const QByteArray& rawLine) {
     if (content.isEmpty()) return;
 
     m_text += content;
+    if (m_idleTimer) m_idleTimer->start();
     emit chunkReceived(content);
 }
 
@@ -407,6 +484,8 @@ void AiClient::onReplyFinished() {
         if (!body.trimmed().isEmpty()) {
             for (const QByteArray& line : body.split('\n')) handleSseLine(line);
         }
+        // A [DONE] in the drained tail completes the turn on its own.
+        if (m_finished) return;
         // Some relays ignore "stream": true and answer with a single JSON body.
         if (m_text.trimmed().isEmpty()) m_text = jsonToText(body);
     } else {

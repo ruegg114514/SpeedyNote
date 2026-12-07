@@ -61,6 +61,21 @@ private slots:
 private:
     QByteArray buildBody(const AiConversation& conversation) const;
     void handleSseLine(const QByteArray& line);
+
+    /**
+     * @brief End a streaming answer without waiting for the connection to close.
+     *
+     * Some gateways never close an SSE response: after `data: [DONE]` they keep
+     * the socket open (sometimes sending keep-alives forever), so
+     * QNetworkReply::finished never arrives and the panel sits on "正在回答"
+     * indefinitely. That is also what a max_tokens cut-off looks like when the
+     * provider ends the stream without hanging up.
+     *
+     * Safe to call from the SSE line handler; the reply is disconnected and
+     * aborted first so a late finished() cannot run the parse twice.
+     */
+    void completeStream();
+
     void finishSuccess();
     void finishFailure(const QString& message);
     QString normalizedUrl(const QString& baseUrl) const;
@@ -86,9 +101,12 @@ private:
     QNetworkAccessManager* m_nam = nullptr;
     QNetworkReply*         m_reply = nullptr;
     QTimer*                m_retryTimer = nullptr;
+    QTimer*                m_streamFiniTimer = nullptr;  ///< Grace after finish_reason.
+    QTimer*                m_idleTimer = nullptr;        ///< Watchdog for a silent stream.
     QByteArray             m_buffer;
     QString                m_text;
     QString                m_thinkPending;   ///< Tail that may hold a split tag.
+    QString                m_finishReason;   ///< "stop" / "length" / ...
     AiConversation         m_conversation;   ///< Kept so a retry can resend it.
     int                    m_attempt = 0;
     int                    m_maxAttempts = 3;
