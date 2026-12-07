@@ -37,6 +37,7 @@ class QLineEdit;
 class QPushButton;
 class QScrollArea;
 class QShowEvent;
+class QTextBrowser;
 class QTextEdit;
 class QResizeEvent;
 class QTimer;
@@ -134,6 +135,10 @@ private:
     void updateTouchScroll(const QPoint& globalPos);
     void endTouchScroll();
 
+    // ---- panning a formula wider than its column ----
+    bool handleFormulaDrag(QObject* watched, QEvent* event);
+    void resetFormulaDrag();
+
     Document*        m_document = nullptr;
     AiConversation   m_conversation;
     QVector<AiConversation> m_index;   ///< Metadata rows for the active document.
@@ -170,6 +175,14 @@ private:
     qreal        m_touchVelocity = 0.0;
     bool         m_touchActive = false;
     bool         m_touchMoved = false;
+
+    // Panning a formula that is wider than its column.
+    bool          m_draggingFormula = false;
+    QString       m_dragFormulaLatex;
+    qreal         m_dragStartOffset = 0.0;
+    qreal         m_dragMaxOffset = 0.0;
+    int           m_dragStartX = 0;
+    QTextBrowser* m_dragFormulaBody = nullptr;
 
     // composer
     QTextEdit*   m_input = nullptr;

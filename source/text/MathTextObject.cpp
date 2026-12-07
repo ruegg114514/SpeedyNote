@@ -11,6 +11,7 @@
 #include "MathRenderer.h"
 
 #include <QAbstractTextDocumentLayout>
+#include <QHash>
 #include <QPainter>
 #include <QTextDocument>
 #include <QtGlobal>
@@ -78,6 +79,14 @@ MathObjectInterface* handler() {
     return instance;
 }
 
+/// Per-formula horizontal scroll offset, keyed by the formula source so it
+/// survives a re-layout. Kept outside the QTextFormat so dragging does not
+/// modify the document (which would re-lay it out mid-gesture).
+QHash<QString, qreal>& offsets() {
+    static QHash<QString, qreal> map;
+    return map;
+}
+
 }  // namespace
 
 QSizeF MathObjectInterface::intrinsicSize(QTextDocument* document, int,
@@ -95,17 +104,17 @@ QSizeF MathObjectInterface::intrinsicSize(QTextDocument* document, int,
     if (available <= 0.0 || geometry.width <= available)
         return QSizeF(geometry.width, geometry.height);
 
-    // Wider than the column. An inline object cannot be wrapped, so fitting it
-    // is the only way to keep every glyph on screen — as long as it stays
-    // legible.
-    const qreal scale = available / geometry.width;
     const bool mayOverflow = format.property(AllowOverflowProperty).toBool();
-    if (scale < kMinimumScale && mayOverflow) {
-        // Keep the natural size and let the caller widen the document: a
-        // formula squeezed to 40% is unreadable, and a horizontal scrollbar is
-        // the better trade there.
-        return QSizeF(geometry.width, geometry.height);
+    if (mayOverflow) {
+        // Keep the natural size but cap the box at the column. The text around
+        // it keeps wrapping normally and the formula scrolls sideways on its
+        // own — nothing is shrunk and the bubble never scrolls.
+        return QSizeF(available, geometry.height);
     }
+
+    // A caller that cannot scroll (a text box) has to live with a fitted
+    // formula instead.
+    const qreal scale = available / geometry.width;
     return QSizeF(available, qMax<qreal>(1.0, geometry.height * scale));
 }
 
@@ -114,10 +123,23 @@ void MathObjectInterface::drawObject(QPainter* painter, const QRectF& rect,
     const MathSpec spec = specFor(format);
     if (spec.latex.isEmpty()) return;
 
-    // Vector glyphs fitted to the reserved rect. The measured box carries a
-    // transparent border, so the ink — antialiased edges included — stays
-    // inside it and nothing is clipped.
-    MathRenderer::paint(painter, rect, spec.latex, spec.fontPx, spec.color);
+    const MathGeometry geometry =
+        MathRenderer::measure(spec.latex, spec.fontPx, spec.color, spec.dpr);
+    if (!geometry.ok) return;
+
+    // Draw at the natural width even when the box is only column-wide: the ink
+    // is clipped to the box and shifted by this formula's own scroll offset, so
+    // a formula wider than the column can be panned without touching the text.
+    const QRectF natural(rect.left(), rect.top(), geometry.width, geometry.height);
+    const qreal maxOffset = qMax<qreal>(0.0, geometry.width - rect.width());
+    const qreal offset = qBound<qreal>(
+        0.0, MathTextObject::formulaOffset(spec.latex), maxOffset);
+
+    painter->save();
+    painter->setClipRect(rect);
+    painter->translate(-offset, 0.0);
+    MathRenderer::paint(painter, natural, spec.latex, spec.fontPx, spec.color);
+    painter->restore();
 }
 
 namespace MathTextObject {
@@ -142,6 +164,24 @@ void registerOn(QTextDocument* document) {
     if (!document) return;
     if (QAbstractTextDocumentLayout* layout = document->documentLayout())
         layout->registerHandler(objectType(), handler());
+}
+
+qreal formulaOffset(const QString& latex) {
+    return offsets().value(latex, 0.0);
+}
+
+void setFormulaOffset(const QString& latex, qreal offset) {
+    offsets().insert(latex, qMax<qreal>(0.0, offset));
+}
+
+QString formulaSource(const QTextFormat& format) {
+    return format.property(LatexProperty).toString();
+}
+
+qreal formulaNaturalWidth(const QTextFormat& format) {
+    const MathSpec spec = specFor(format);
+    if (spec.latex.isEmpty()) return 0.0;
+    return MathRenderer::measure(spec.latex, spec.fontPx, spec.color, spec.dpr).width;
 }
 
 }  // namespace MathTextObject

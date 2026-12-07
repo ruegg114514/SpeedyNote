@@ -5,6 +5,7 @@
 #include "../../ai/AiStore.h"
 #include "../../core/Document.h"
 #include "../../text/MarkdownMath.h"
+#include "../../text/MathTextObject.h"
 #include "../../text/MathTextSettings.h"
 
 #include <QAction>
@@ -35,6 +36,7 @@
 #include <QStyle>
 #include <QTextBrowser>
 #include <QTextBlock>
+#include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextEdit>
@@ -235,17 +237,11 @@ public:
         options.fontPx = mathTextSettings().fontPxFor(m_markdownFontPx);
         options.color = m_markdownColor;
         options.dpr = devicePixelRatioF();
-        // Always fit the current column. Keeping the natural width and widening
-        // the document made the bubble scroll sideways and left the formula at
-        // a fixed offset instead of re-centring — text does not behave that way
-        // and neither should a formula.
-        options.allowOverflow = false;
+        // A formula wider than the column keeps its natural size and scrolls
+        // inside its own box: the text keeps wrapping normally and the bubble
+        // never scrolls sideways. Callers that cannot scroll opt out with false.
+        options.allowOverflow = true;
 
-        // Formulas are QTextObjectInterface objects: they ask the document how
-        // wide they may be at layout time and fit themselves to that column.
-        // A formula too long to stay legible when fitted keeps its natural
-        // size and the document is widened for it, so nothing is clipped and
-        // long formulas are not shrunk to an unreadable size.
         m_body->setLineWrapMode(QTextEdit::WidgetWidth);
 
         const int width = bodyWidth() > 0 ? bodyWidth() : 300;
@@ -891,6 +887,10 @@ void AiChatPanel::showEmptyState() {
 }
 
 void AiChatPanel::renderMessages() {
+    // The bubbles below are about to be destroyed; a drag in progress points
+    // into one of them.
+    resetFormulaDrag();
+
     while (QLayoutItem* item = m_msgLayout->takeAt(0)) {
         if (QWidget* widget = item->widget()) {
             // deleteLater() alone leaves the widget visible until the event
@@ -1247,9 +1247,71 @@ bool AiChatPanel::eventFilter(QObject* watched, QEvent* event) {
         return true;
     }
 
+    if (handleFormulaDrag(watched, event)) return true;
     if (handleTouchEvent(event)) return true;
 
     return QWidget::eventFilter(watched, event);
+}
+
+// ============================================================================
+// Panning a formula wider than its column
+// ============================================================================
+// Such a formula keeps its natural size and is clipped to a column-wide box, so
+// it has to be draggable on its own. Dragging on it pans the formula; dragging
+// anywhere else scrolls the transcript.
+
+bool AiChatPanel::handleFormulaDrag(QObject* watched, QEvent* event) {
+    auto* body = qobject_cast<QTextBrowser*>(watched);
+    if (!body) return false;
+
+    if (event->type() == QEvent::MouseButtonPress) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() != Qt::LeftButton) return false;
+
+        const QPoint viewportPos = body->viewport()->mapFrom(body, mouse->pos());
+        QTextCursor cursor = body->cursorForPosition(viewportPos);
+        const QTextCharFormat format = cursor.charFormat();
+        if (format.objectType() != MathTextObject::objectType()) return false;
+
+        const qreal natural = MathTextObject::formulaNaturalWidth(format);
+        const int column = body->viewport()->width();
+        if (natural <= qreal(column)) return false;  // fits: nothing to pan
+
+        m_draggingFormula = true;
+        m_dragFormulaBody = body;
+        m_dragFormulaLatex = MathTextObject::formulaSource(format);
+        m_dragStartOffset = MathTextObject::formulaOffset(m_dragFormulaLatex);
+        m_dragMaxOffset = qMax<qreal>(0.0, natural - column);
+        m_dragStartX = mouse->pos().x();
+        return true;
+    }
+
+    if (!m_draggingFormula || m_dragFormulaBody != body) return false;
+
+    if (event->type() == QEvent::MouseMove) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        const int dx = mouse->pos().x() - m_dragStartX;
+        const qreal offset =
+            qBound<qreal>(0.0, m_dragStartOffset - dx, m_dragMaxOffset);
+        MathTextObject::setFormulaOffset(m_dragFormulaLatex, offset);
+        body->viewport()->update();
+        return true;
+    }
+
+    if (event->type() == QEvent::MouseButtonRelease) {
+        resetFormulaDrag();
+        return true;
+    }
+
+    return false;
+}
+
+void AiChatPanel::resetFormulaDrag() {
+    m_draggingFormula = false;
+    m_dragFormulaBody = nullptr;
+    m_dragFormulaLatex.clear();
+    m_dragStartOffset = 0.0;
+    m_dragMaxOffset = 0.0;
 }
 
 // ============================================================================

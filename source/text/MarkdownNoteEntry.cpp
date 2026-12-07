@@ -283,8 +283,9 @@ void MarkdownNoteEntry::updatePreview() {
         options.fontPx = mathTextSettings().fontPxFor(13);  // preview text is 13px
         options.color = isDarkMode ? QColor("#e6e6e6") : QColor("#1d2939");
         options.dpr = previewBrowser->devicePixelRatioF();
-        // Always fit the current column; see AiChatPanel::renderMarkdown().
-        options.allowOverflow = false;
+        // A wide formula keeps its size and scrolls inside its own box; the
+        // text keeps wrapping normally. See AiChatPanel::renderMarkdown().
+        options.allowOverflow = true;
 
         previewBrowser->setLineWrapMode(QTextEdit::WidgetWidth);
 

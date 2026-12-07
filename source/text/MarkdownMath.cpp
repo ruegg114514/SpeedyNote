@@ -249,14 +249,6 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
     // object out, otherwise QTextDocument draws nothing for it.
     MathTextObject::registerOn(document);
 
-    // Width the objects may use. A formula that would have to shrink below
-    // MathTextObject::minimumScale() keeps its natural size instead, and the
-    // caller has to widen the document for it.
-    qreal usableWidth = 0.0;
-    if (document->textWidth() > 0.0)
-        usableWidth = document->textWidth() - 2.0 * document->documentMargin() - 2.0;
-
-    qreal requiredWidth = 0.0;
     for (const Segment& segment : segments) {
         // Display formulas go in display style (see displayLatex()) and every
         // formula loses the "\\[10pt]" row-gap argument the parser cannot read
@@ -277,27 +269,16 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
             continue;
         }
 
-        if (options.allowOverflow && usableWidth > 0.0) {
-            // The formula overflows once its fitted width would drop below the
-            // legibility floor; ask the caller for room instead of shrinking.
-            // The reply is a document width, so add back the margins the
-            // handler subtracts (plus a small slack) to actually gain space.
-            if (geometry.width * MathTextObject::minimumScale() > usableWidth) {
-                const qreal documentWidth =
-                    geometry.width + 2.0 * document->documentMargin() + 6.0;
-                requiredWidth = qMax(requiredWidth, documentWidth);
-            }
-        }
-
         QTextCursor cursor = findToken(document, segment.token);
         if (cursor.isNull()) continue;
 
         cursor.removeSelectedText();
 
-        // A document object, not an image: the handler resolves the final
-        // width from the text width at layout time, so a formula wider than
-        // the column is fitted to it instead of being clipped (see
-        // MathTextObject.h for the full reasoning).
+        // A document object, not an image: the handler decides the final size
+        // at layout time. A formula wider than the column keeps its natural
+        // size and scrolls inside its own box, so the document is never widened
+        // and the surrounding text keeps wrapping normally (see
+        // MathTextObject.h).
         QTextCharFormat format = MathTextObject::formatFor(
             latex, options.fontPx, options.color, options.dpr,
             options.allowOverflow);
@@ -315,7 +296,9 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
             cursor.setBlockFormat(blockFormat);
         }
     }
-    return requiredWidth;
+    // No extra width is ever requested: wide formulas scroll inside their own
+    // box instead of widening the document.
+    return 0.0;
 }
 
 qreal renderIntoDocument(QTextDocument* document, const QString& markdown,
