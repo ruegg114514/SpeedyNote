@@ -1014,6 +1014,30 @@ void MainWindow::setupUi() {
             refreshNotesOutline();
         }
     });
+
+    // AI: "存为笔记" needs the viewport selection. A note only shows up in the
+    // notes tree when it hangs off a LinkObject slot, and only the viewport
+    // knows which LinkObject is selected.
+    if (AiChatPanel* aiPanel = markdownNotesSidebar->aiPanel()) {
+        connect(aiPanel, &AiChatPanel::storeNoteRequested, this,
+                [this](const QString& markdown) {
+            DocumentViewport* vp = currentViewport();
+            if (!vp || !vp->document()) {
+                QMessageBox::information(this, tr("存为笔记"),
+                                         tr("请先打开一个文档，再保存 AI 回答。"));
+                return;
+            }
+            const QString title =
+                markdown.section(QLatin1Char('\n'), 0, 0).trimmed().left(40);
+            const QString noteId = vp->createMarkdownNoteWithContent(title, markdown);
+            if (noteId.isEmpty()) {
+                QMessageBox::information(
+                    this, tr("存为笔记"),
+                    tr("请在页面上选中一个知识点（批注框）后再存为笔记。\n"
+                       "笔记挂在这个知识点上才会出现在右侧笔记栏。"));
+            }
+        });
+    }
     
     // Phase C.1.5: Removed old m_tabWidget configuration - now using m_tabBar + m_viewportStack
     // Corner widgets (launcher button, add tab button) are now in NavigationBar
@@ -2721,9 +2745,9 @@ void MainWindow::connectViewportScrollSignals(DocumentViewport* viewport) {
         if (isActiveWindow()) updateObjectActionsEnabled();
     });
     
-    // AI: a "发送给 AI" capture is sent straight to the sidebar's AI page.
-    // The sidebar opens on demand and the request fires immediately, without
-    // an attachment tray.
+    // AI: a "发送给 AI" capture is added to the sidebar's AI composer as a
+    // pending attachment. Nothing is sent until the user presses 发送, so
+    // several regions can be captured and asked about in one message.
     m_aiRegionConn = connect(viewport, &DocumentViewport::aiRegionCaptured, this,
             [this](const QImage& image, int pageIndex) {
                 if (!markdownNotesSidebar) return;
@@ -2732,7 +2756,7 @@ void MainWindow::connectViewportScrollSignals(DocumentViewport* viewport) {
                 }
                 markdownNotesSidebar->setAiMode();
                 if (AiChatPanel* panel = markdownNotesSidebar->aiPanel()) {
-                    panel->askScreenshot(image, pageIndex);
+                    panel->attachScreenshot(image, pageIndex);
                 }
             });
 

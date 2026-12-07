@@ -4,7 +4,6 @@
 #include "../../ai/AiSettings.h"
 #include "../../ai/AiStore.h"
 #include "../../core/Document.h"
-#include "../../core/MarkdownNote.h"
 #include "../../text/MarkdownMath.h"
 
 #include <QAction>
@@ -13,7 +12,6 @@
 #include <QCursor>
 #include <QDateTime>
 #include <QDialog>
-#include <QDir>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QFrame>
@@ -42,6 +40,8 @@
 #include <QtMath>
 #include <QUuid>
 #include <QVBoxLayout>
+#include <QVariant>
+#include <QMouseEvent>
 
 #include <functional>
 
@@ -78,6 +78,10 @@ public:
         m_body->setObjectName(QStringLiteral("AiBubbleBody"));
         m_body->setFrameShape(QFrame::NoFrame);
         m_body->setOpenExternalLinks(true);
+        // Links stay tappable; text selection is off because on a tablet the
+        // drag that should scroll the transcript would start a selection
+        // instead. Copying is available from the bubble's 复制 button.
+        m_body->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
         m_body->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         m_body->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -308,14 +312,6 @@ QString clockText(qint64 ms) {
     if (ms <= 0) return QString();
     return QDateTime::fromMSecsSinceEpoch(ms).toString(QStringLiteral("HH:mm"));
 }
-
-QString firstLineOf(const QString& text) {
-    for (const QString& line : text.split(QLatin1Char('\n'))) {
-        const QString trimmed = line.trimmed();
-        if (!trimmed.isEmpty()) return trimmed;
-    }
-    return QString();
-}
 }  // namespace
 
 AiChatPanel::AiChatPanel(QWidget* parent)
@@ -324,6 +320,7 @@ AiChatPanel::AiChatPanel(QWidget* parent)
     connect(m_client, &AiClient::chunkReceived, this, &AiChatPanel::onChunkReceived);
     connect(m_client, &AiClient::finished, this, &AiChatPanel::onRequestFinished);
     connect(m_client, &AiClient::failed, this, &AiChatPanel::onRequestFailed);
+    connect(m_client, &AiClient::retrying, this, &AiChatPanel::onRetrying);
 
     m_streamTimer = new QTimer(this);
     m_streamTimer->setInterval(80);
@@ -337,6 +334,29 @@ AiChatPanel::AiChatPanel(QWidget* parent)
 
     setupUi();
     applyStyle();
+
+    // Kinetic tail for touch scrolling: the drag itself is applied directly to
+    // the scrollbar, this timer only carries the momentum after release.
+    m_kineticTimer = new QTimer(this);
+    m_kineticTimer->setInterval(16);
+    connect(m_kineticTimer, &QTimer::timeout, this, [this]() {
+        if (!m_msgScroll) return;
+        QScrollBar* bar = m_msgScroll->verticalScrollBar();
+        if (!bar) return;
+        const int delta = qRound(m_touchVelocity * m_kineticTimer->interval());
+        if (delta == 0) {
+            m_kineticTimer->stop();
+            return;
+        }
+        const int before = bar->value();
+        bar->setValue(before + delta);
+        if (bar->value() == before) {   // hit an end
+            m_kineticTimer->stop();
+            return;
+        }
+        m_touchVelocity *= 0.92;
+        if (qAbs(m_touchVelocity) < 0.05) m_kineticTimer->stop();
+    });
 }
 
 AiChatPanel::~AiChatPanel() = default;
@@ -405,6 +425,10 @@ void AiChatPanel::setupUi() {
     m_msgLayout->setSpacing(10);
     m_msgLayout->addStretch(1);
     m_msgScroll->setWidget(m_msgHost);
+    // Tablets: a drag over the transcript must scroll it, not select text in
+    // the bubbles. The panel filters the synthesized mouse events itself.
+    m_msgScroll->viewport()->installEventFilter(this);
+    m_msgHost->installEventFilter(this);
     root->addWidget(m_msgScroll, 1);
 
     // ---- composer ----
@@ -412,6 +436,17 @@ void AiChatPanel::setupUi() {
     auto* composerLayout = new QVBoxLayout(composer);
     composerLayout->setContentsMargins(10, 6, 10, 8);
     composerLayout->setSpacing(6);
+
+    // Pending screenshots sit above the input until the message is sent, so
+    // several captures can be batched into one question.
+    m_attachBar = new QWidget(composer);
+    m_attachBar->setObjectName(QStringLiteral("AiAttachBar"));
+    m_attachLayout = new QHBoxLayout(m_attachBar);
+    m_attachLayout->setContentsMargins(0, 0, 0, 0);
+    m_attachLayout->setSpacing(6);
+    m_attachLayout->addStretch(1);
+    m_attachBar->hide();
+    composerLayout->addWidget(m_attachBar);
 
     m_input = new QTextEdit(composer);
     m_input->setObjectName(QStringLiteral("AiInput"));
@@ -428,7 +463,7 @@ void AiChatPanel::setupUi() {
     m_shotButton = new QPushButton(composer);
     m_shotButton->setObjectName(QStringLiteral("AiIconButton"));
     m_shotButton->setFixedSize(34, 34);
-    m_shotButton->setToolTip(tr("截图并直接发送给 AI"));
+    m_shotButton->setToolTip(tr("截图加入待发送（可连续截多张再一起发）"));
     m_shotButton->setText(QStringLiteral("⌾"));
 
     m_sendButton = new QPushButton(tr("发送"), composer);
@@ -487,7 +522,10 @@ void AiChatPanel::applyStyle() {
         "QPushButton#AiSendButton:hover { background: #0e968f; }"
         "QPushButton#AiSendButton:disabled { background: #c3cccc; }"
         "QPushButton#AiSendButton[busy=\"true\"] { background: #e05b5b; }"
-        "QLabel#AiStatus { color: %6; font-size: 10.5px; }")
+        "QLabel#AiStatus { color: %6; font-size: 10.5px; }"
+        "QWidget#AiAttachBar { background: transparent; }"
+        "QLabel#AiAttachThumb { border: 1px solid %2; border-radius: 8px;"
+        "  background: %1; padding: 1px; }")
         .arg(bg, border, text,
              m_darkMode ? QStringLiteral("#343a3f") : QStringLiteral("#f2f5f5"),
              inputBg, muted));
@@ -539,6 +577,9 @@ void AiChatPanel::setDocument(Document* document) {
     saveCurrentConversation();
     m_document = document;
     m_conversation = AiConversation();
+    // Pending captures belong to the previous conversation's images dir.
+    m_pendingImages.clear();
+    rebuildAttachmentBar();
 
     reloadConversationIndex();
     if (!m_index.isEmpty()) {
@@ -590,6 +631,9 @@ void AiChatPanel::switchConversation(const QString& id) {
     if (!conversation.isValid()) return;
     m_conversation = conversation;
     m_convPopup->hide();
+    // Captures are stored per conversation, so they do not follow a switch.
+    m_pendingImages.clear();
+    rebuildAttachmentBar();
     refreshConversationTitle();
     renderMessages();
 }
@@ -789,6 +833,8 @@ void AiChatPanel::renderMessages() {
 void AiChatPanel::appendMessageBubble(const AiMessage& message, bool streamingTail) {
     auto* bubble = new AiMessageBubble(message.isUser(), m_darkMode, m_msgHost);
     bubble->applyTheme(m_darkMode);
+    // Touch drags over the body must scroll the transcript, not select text.
+    bubble->body()->installEventFilter(this);
     bubble->setRole(message.isUser() ? tr("你") : QStringLiteral("AI"),
                     clockText(message.time));
 
@@ -825,6 +871,7 @@ void AiChatPanel::appendMessageBubble(const AiMessage& message, bool streamingTa
 AiMessageBubble* AiChatPanel::appendStreamingBubble() {
     auto* bubble = new AiMessageBubble(false, m_darkMode, m_msgHost);
     bubble->applyTheme(m_darkMode);
+    bubble->body()->installEventFilter(this);
     bubble->setRole(QStringLiteral("AI"), clockText(QDateTime::currentMSecsSinceEpoch()));
     bubble->setStreaming(true);
     m_msgLayout->insertWidget(m_msgLayout->count() - 1, bubble);
@@ -865,7 +912,9 @@ void AiChatPanel::updateSendButton() {
     m_sendButton->style()->unpolish(m_sendButton);
     m_sendButton->style()->polish(m_sendButton);
     const bool hasText = !m_input->toPlainText().trimmed().isEmpty();
-    m_sendButton->setEnabled(busy || hasText);
+    // A screenshot-only message is valid: the client fills in the default
+    // shot prompt when the text is empty.
+    m_sendButton->setEnabled(busy || hasText || !m_pendingImages.isEmpty());
 }
 
 void AiChatPanel::onSendClicked() {
@@ -879,19 +928,25 @@ void AiChatPanel::onSendClicked() {
 
 void AiChatPanel::sendCurrentText() {
     const QString text = m_input->toPlainText().trimmed();
-    if (text.isEmpty() || isBusy()) return;
+    if (isBusy()) return;
+    if (text.isEmpty() && m_pendingImages.isEmpty()) return;
 
     ensureConversationForDocument();
 
     AiMessage message;
     message.role = AiMessage::Role::User;
     message.text = text;
+    message.images = m_pendingImages;
     message.time = QDateTime::currentMSecsSinceEpoch();
     m_conversation.messages.append(message);
     if (m_conversation.title == tr("新会话")) {
-        m_conversation.title = text.left(16);
+        m_conversation.title = text.isEmpty()
+            ? tr("截图提问 · %1").arg(QDateTime::currentDateTime().toString("HH:mm"))
+            : text.left(16);
     }
     m_input->clear();
+    m_pendingImages.clear();
+    rebuildAttachmentBar();
 
     saveCurrentConversation();
     refreshConversationTitle();
@@ -899,31 +954,53 @@ void AiChatPanel::sendCurrentText() {
     startRequest();
 }
 
-void AiChatPanel::askScreenshot(const QImage& image, int pageIndex) {
+void AiChatPanel::attachScreenshot(const QImage& image, int pageIndex) {
     Q_UNUSED(pageIndex);
     if (image.isNull()) return;
 
+    // The file lives next to the conversation, so the conversation has to
+    // exist before the image is saved.
     ensureConversationForDocument();
     const QString name = AiStore::instance().saveImage(m_conversation.id, image);
     if (name.isEmpty()) {
-        setStatus(tr("截图保存失败，无法发送"));
+        setStatus(tr("截图保存失败，无法加入待发送"));
         return;
     }
 
-    AiMessage message;
-    message.role = AiMessage::Role::User;
-    message.images << name;
-    message.time = QDateTime::currentMSecsSinceEpoch();
-    m_conversation.messages.append(message);
-    if (m_conversation.title == tr("新会话") || m_conversation.title.isEmpty()) {
-        m_conversation.title = tr("截图提问 · %1")
-                                   .arg(QDateTime::currentDateTime().toString("HH:mm"));
+    m_pendingImages << name;
+    rebuildAttachmentBar();
+    setStatus(tr("已加入 %1 张截图，输入问题后按「发送」").arg(m_pendingImages.size()));
+    focusInput();
+}
+
+void AiChatPanel::rebuildAttachmentBar() {
+    if (!m_attachBar || !m_attachLayout) return;
+
+    // Drop the current thumbnails, keep the trailing stretch.
+    while (m_attachLayout->count() > 1) {
+        QLayoutItem* item = m_attachLayout->takeAt(0);
+        if (QWidget* widget = item->widget()) widget->deleteLater();
+        delete item;
     }
 
-    saveCurrentConversation();
-    refreshConversationTitle();
-    renderMessages();
-    startRequest();
+    for (int i = 0; i < m_pendingImages.size(); ++i) {
+        const QString path = AiStore::instance().imagePath(
+            m_conversation.id, m_pendingImages.at(i));
+        auto* thumb = new QLabel(m_attachBar);
+        thumb->setObjectName(QStringLiteral("AiAttachThumb"));
+        thumb->setFixedSize(50, 50);
+        thumb->setAlignment(Qt::AlignCenter);
+        thumb->setPixmap(QPixmap(path).scaled(50, 50, Qt::KeepAspectRatio,
+                                              Qt::SmoothTransformation));
+        thumb->setCursor(Qt::PointingHandCursor);
+        thumb->setToolTip(tr("点击移除这张截图"));
+        thumb->setProperty("attachmentIndex", i);
+        thumb->installEventFilter(this);
+        m_attachLayout->insertWidget(m_attachLayout->count() - 1, thumb);
+    }
+
+    m_attachBar->setVisible(!m_pendingImages.isEmpty());
+    updateSendButton();
 }
 
 void AiChatPanel::startRequest() {
@@ -932,6 +1009,13 @@ void AiChatPanel::startRequest() {
         return;
     }
     if (m_client->isBusy()) m_client->abort();
+
+    // A manual retry replaces the failed placeholder instead of stacking a new
+    // answer under an error message.
+    if (!m_conversation.messages.isEmpty()) {
+        const AiMessage& last = m_conversation.messages.last();
+        if (!last.isUser() && last.failed) m_conversation.messages.removeLast();
+    }
 
     AiMessage placeholder;
     placeholder.role = AiMessage::Role::Assistant;
@@ -979,6 +1063,14 @@ void AiChatPanel::onRequestFailed(const QString& message) {
     setStatus(tr("请求失败：%1").arg(message.left(120)));
 }
 
+void AiChatPanel::onRetrying(int attempt, int maxAttempts, const QString& reason) {
+    // The panel stays busy: the client is waiting to fire the next attempt.
+    setStatus(tr("连接不稳定（%1），正在自动重试 %2/%3…")
+                  .arg(reason)
+                  .arg(attempt + 1)
+                  .arg(maxAttempts));
+}
+
 void AiChatPanel::setBusyUi(bool busy) {
     m_input->setEnabled(!busy);
     m_shotButton->setEnabled(!busy);
@@ -1001,25 +1093,10 @@ void AiChatPanel::setStatus(const QString& text) {
 
 void AiChatPanel::storeAsNote(const QString& markdown) {
     if (markdown.trimmed().isEmpty()) return;
-
-    if (m_document) {
-        const QString dir = m_document->notesPath();
-        if (!dir.isEmpty() && QDir().mkpath(dir)) {
-            MarkdownNote note;
-            note.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            note.title = firstLineOf(markdown).left(40);
-            note.content = markdown;
-            const QString path = dir + QLatin1Char('/') + note.id + QStringLiteral(".md");
-            if (note.saveToFile(path)) {
-                emit noteStored(path);
-                setStatus(tr("已存为 Markdown 笔记"));
-                return;
-            }
-        }
-    }
-
-    QApplication::clipboard()->setText(markdown);
-    setStatus(tr("文档尚未保存，已复制到剪贴板"));
+    // The window resolves the document and the LinkObject slot: a note is only
+    // visible in the notes tree when it is attached to one, and the panel has
+    // no access to the viewport selection.
+    emit storeNoteRequested(markdown);
 }
 
 void AiChatPanel::showImageViewer(const QString& path) {
@@ -1071,7 +1148,107 @@ bool AiChatPanel::eventFilter(QObject* watched, QEvent* event) {
             return true;
         }
     }
+
+    // Tapping a pending screenshot removes it.
+    const QVariant attachment = watched->property("attachmentIndex");
+    if (attachment.isValid()) {
+        if (event->type() == QEvent::MouseButtonRelease) {
+            const int index = attachment.toInt();
+            if (index >= 0 && index < m_pendingImages.size()) {
+                m_pendingImages.removeAt(index);
+                rebuildAttachmentBar();
+            }
+        }
+        return true;
+    }
+
+    if (handleTouchEvent(event)) return true;
+
     return QWidget::eventFilter(watched, event);
+}
+
+// ============================================================================
+// Touch scrolling
+// ============================================================================
+// Qt Widgets does not scroll a QScrollArea from a touch drag on its own, and
+// the project deliberately avoids QScroller (it oscillates against
+// QTreeWidget/QListView on Android — see OutlinePanelTreeWidget). So the drag
+// is applied to the scrollbar directly here, with a small kinetic tail.
+//
+// Only synthesized (touch-derived) mouse events are taken over: a real mouse
+// drag keeps its normal meaning.
+
+namespace {
+QPoint globalPositionOf(const QMouseEvent* event) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return event->globalPosition().toPoint();
+#else
+    return event->globalPos();
+#endif
+}
+}  // namespace
+
+bool AiChatPanel::handleTouchEvent(QEvent* event) {
+    if (!m_msgScroll || !m_kineticTimer) return false;
+
+    switch (event->type()) {
+    case QEvent::MouseButtonPress: {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() != Qt::LeftButton) return false;
+        if (mouse->source() == Qt::MouseEventNotSynthesized) return false;
+        m_kineticTimer->stop();
+        beginTouchScroll(globalPositionOf(mouse));
+        return false;  // let the press through: taps still need to land
+    }
+    case QEvent::MouseMove: {
+        if (!m_touchActive) return false;
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (!m_touchMoved) {
+            const QPoint delta = globalPositionOf(mouse) - m_touchPress;
+            if (delta.manhattanLength() < 8) return false;  // tap tolerance
+            m_touchMoved = true;
+        }
+        updateTouchScroll(globalPositionOf(mouse));
+        return true;
+    }
+    case QEvent::MouseButtonRelease: {
+        if (!m_touchActive) return false;
+        const bool moved = m_touchMoved;
+        endTouchScroll();
+        return moved;  // a plain tap keeps its normal meaning
+    }
+    default:
+        return false;
+    }
+}
+
+void AiChatPanel::beginTouchScroll(const QPoint& globalPos) {
+    m_touchActive = true;
+    m_touchMoved = false;
+    m_touchPress = globalPos;
+    m_touchScrollStart = m_msgScroll->verticalScrollBar()->value();
+    m_touchVelocity = 0.0;
+    m_touchClock.start();
+}
+
+void AiChatPanel::updateTouchScroll(const QPoint& globalPos) {
+    QScrollBar* bar = m_msgScroll->verticalScrollBar();
+    const int before = bar->value();
+    bar->setValue(m_touchScrollStart - (globalPos.y() - m_touchPress.y()));
+    const int applied = bar->value() - before;
+
+    const qint64 elapsed = m_touchClock.restart();
+    if (elapsed > 0 && applied != 0) {
+        const qreal instant = qreal(applied) / qreal(elapsed);
+        m_touchVelocity = 0.35 * instant + 0.65 * m_touchVelocity;
+    }
+}
+
+void AiChatPanel::endTouchScroll() {
+    const bool keepKinetic = m_touchMoved && qAbs(m_touchVelocity) > 0.05;
+    m_touchActive = false;
+    m_touchMoved = false;
+    if (keepKinetic) m_kineticTimer->start();
 }
 
 void AiChatPanel::resizeEvent(QResizeEvent* event) {

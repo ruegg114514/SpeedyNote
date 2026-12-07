@@ -9,14 +9,19 @@
 // Behaviour that matters:
 //   * Conversations belong to a document (docKey); several per document. The
 //     list is grouped by document and switching documents swaps the space.
-//   * A screenshot goes straight to the model: the caller passes the image to
-//     askScreenshot(), which appends it to the conversation and fires the
-//     request immediately (no attachment tray, per the design review).
+//   * A screenshot is added to the composer as a pending attachment, not sent
+//     straight away: the user can capture several regions, type a question,
+//     then send them together.
 //   * Answers are Markdown rendered through MarkdownMath, so the LaTeX math
 //     added for notes also works in replies.
+//   * The transcript scrolls by touch drag on tablets; a QTextBrowser would
+//     otherwise interpret the drag as a text selection.
 // ============================================================================
 
+#include <QElapsedTimer>
 #include <QImage>
+#include <QPoint>
+#include <QStringList>
 #include <QVector>
 #include <QWidget>
 
@@ -24,7 +29,9 @@
 
 class AiClient;
 class Document;
+class QEvent;
 class QFrame;
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -47,11 +54,12 @@ public:
 
     void setDarkMode(bool darkMode);
 
-    /// Focus the composed text field (after a screenshot is sent).
+    /// Focus the composed text field.
     void focusInput();
 
-    /// Send a captured region as the next user turn, immediately.
-    void askScreenshot(const QImage& image, int pageIndex = -1);
+    /// Add a captured region to the composer's pending attachments. Nothing is
+    /// sent until the user presses 发送, so several captures can be batched.
+    void attachScreenshot(const QImage& image, int pageIndex = -1);
 
     /// Create + switch to a new conversation for the active document.
     void startNewConversation();
@@ -59,8 +67,9 @@ public:
     bool isBusy() const;
 
 signals:
-    /// A "存为笔记" write completed; the window may refresh its note tree.
-    void noteStored(const QString& path);
+    /// "存为笔记" was pressed. The window owns the document/LinkObject lookup
+    /// and decides where the note lands; the panel only supplies the text.
+    void storeNoteRequested(const QString& markdown);
 
     /// The camera button in the composer was pressed.
     void screenshotRequested();
@@ -77,6 +86,7 @@ private slots:
     void onChunkReceived(const QString& delta);
     void onRequestFinished(const QString& fullText);
     void onRequestFailed(const QString& message);
+    void onRetrying(int attempt, int maxAttempts, const QString& reason);
 
 private:
     // ---- construction ----
@@ -113,6 +123,15 @@ private:
     void scrollToBottom();
     QWidget* bubbleHost() const;
 
+    // ---- pending screenshot attachments ----
+    void rebuildAttachmentBar();
+
+    // ---- touch scrolling (tablets) ----
+    bool handleTouchEvent(QEvent* event);
+    void beginTouchScroll(const QPoint& globalPos);
+    void updateTouchScroll(const QPoint& globalPos);
+    void endTouchScroll();
+
     Document*        m_document = nullptr;
     AiConversation   m_conversation;
     QVector<AiConversation> m_index;   ///< Metadata rows for the active document.
@@ -137,10 +156,25 @@ private:
     QTimer*      m_streamTimer = nullptr;
     QString      m_streamText;
 
+    // touch scrolling
+    QTimer*      m_kineticTimer = nullptr;
+    QElapsedTimer m_touchClock;
+    QPoint       m_touchPress;
+    int          m_touchScrollStart = 0;
+    qreal        m_touchVelocity = 0.0;
+    bool         m_touchActive = false;
+    bool         m_touchMoved = false;
+
     // composer
     QTextEdit*   m_input = nullptr;
     QPushButton* m_shotButton = nullptr;
     QPushButton* m_sendButton = nullptr;
     QLabel*      m_statusLabel = nullptr;
     QLabel*      m_hintLabel = nullptr;
+
+    // Screenshots captured but not sent yet (file names in the conversation's
+    // images dir). Cleared on send; the bar above the input shows them.
+    QStringList  m_pendingImages;
+    QWidget*     m_attachBar = nullptr;
+    QHBoxLayout* m_attachLayout = nullptr;
 };

@@ -1827,6 +1827,20 @@ public:
      * reference. Emits requestOpenMarkdownNote on success.
      */
     void createMarkdownNoteForSlot(int slotIndex);
+
+    /**
+     * @brief Attach markdown content as a new note on the selected LinkObject.
+     *
+     * Used by the AI panel's "存为笔记": a note only shows up in the notes tree
+     * when it hangs off a LinkObject slot, and the panel cannot see the
+     * selection. Picks the first empty slot of the single selected LinkObject
+     * and emits requestOpenMarkdownNote on success, like
+     * createMarkdownNoteForSlot().
+     *
+     * @return The new note id, or empty when no single LinkObject is selected,
+     *         no slot is free, or the document has not been saved yet.
+     */
+    QString createMarkdownNoteWithContent(const QString& title, const QString& content);
     
     /**
      * @brief Create an empty LinkObject at the specified page position.

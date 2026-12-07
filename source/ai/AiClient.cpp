@@ -11,6 +11,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTimer>
 #include <QUrl>
 
 namespace {
@@ -38,10 +39,27 @@ QString contentToString(const QJsonValue& value) {
     return text;
 }
 
+const QString kThinkOpen = QStringLiteral("<think");
+const QString kThinkClose = QStringLiteral("</think");
+
+/// Longest suffix of @p text that is a prefix of @p needle. A tag split across
+/// two SSE deltas must not be printed as literal text.
+int danglingTagPrefix(const QString& text, const QString& needle) {
+    const int maxLength = qMin(needle.size() - 1, text.size());
+    for (int length = maxLength; length > 0; --length) {
+        if (text.right(length).compare(needle.left(length), Qt::CaseInsensitive) == 0)
+            return length;
+    }
+    return 0;
+}
+
 }  // namespace
 
 AiClient::AiClient(QObject* parent)
     : QObject(parent), m_nam(new QNetworkAccessManager(this)) {
+    m_retryTimer = new QTimer(this);
+    m_retryTimer->setSingleShot(true);
+    connect(m_retryTimer, &QTimer::timeout, this, &AiClient::startAttempt);
 }
 
 AiClient::~AiClient() {
@@ -56,6 +74,54 @@ QString AiClient::normalizedUrl(const QString& baseUrl) const {
     return url + QLatin1String("/v1/chat/completions");
 }
 
+QString AiClient::stripThinking(const QString& chunk, bool flush) {
+    m_thinkPending += chunk;
+
+    QString out;
+    int i = 0;
+
+    while (i < m_thinkPending.size()) {
+        if (m_inThinking) {
+            const int close = m_thinkPending.indexOf(kThinkClose, i, Qt::CaseInsensitive);
+            if (close < 0) {
+                // Keep only a tail that may be the start of the closing tag.
+                const int keep = flush ? 0 : danglingTagPrefix(m_thinkPending.mid(i), kThinkClose);
+                i = m_thinkPending.size() - keep;
+                break;
+            }
+            const int tagEnd = m_thinkPending.indexOf(QLatin1Char('>'), close);
+            if (tagEnd < 0) {
+                // "</think" without its '>' yet: wait for the next delta.
+                i = flush ? m_thinkPending.size() : close;
+                break;
+            }
+            i = tagEnd + 1;
+            m_inThinking = false;
+        } else {
+            const int open = m_thinkPending.indexOf(kThinkOpen, i, Qt::CaseInsensitive);
+            if (open < 0) {
+                const int keep = flush ? 0 : danglingTagPrefix(m_thinkPending.mid(i), kThinkOpen);
+                out += m_thinkPending.mid(i, m_thinkPending.size() - i - keep);
+                i = m_thinkPending.size() - keep;
+                break;
+            }
+            out += m_thinkPending.mid(i, open - i);
+            const int tagEnd = m_thinkPending.indexOf(QLatin1Char('>'), open);
+            if (tagEnd < 0) {
+                // "<think" without its '>' yet: wait for the next delta.
+                i = flush ? m_thinkPending.size() : open;
+                break;
+            }
+            i = tagEnd + 1;
+            m_inThinking = true;
+        }
+    }
+
+    m_thinkPending = m_thinkPending.mid(i);
+    if (flush) m_thinkPending.clear();
+    return out;
+}
+
 void AiClient::send(const AiConversation& conversation) {
     abort();
     const AiSettings& settings = aiSettings();
@@ -63,6 +129,18 @@ void AiClient::send(const AiConversation& conversation) {
         emit failed(tr("AI 尚未配置：请在设置 → AI 里填写接口地址、模型和 API Key。"));
         return;
     }
+
+    // Kept for retries: startAttempt() rebuilds the request from it.
+    m_conversation = conversation;
+    m_attempt = 0;
+    m_retryPending = false;
+    startAttempt();
+}
+
+void AiClient::startAttempt() {
+    m_retryPending = false;
+
+    const AiSettings& settings = aiSettings();
 
     QNetworkRequest request{QUrl(normalizedUrl(settings.baseUrl))};
     request.setHeader(QNetworkRequest::ContentTypeHeader,
@@ -75,22 +153,57 @@ void AiClient::send(const AiConversation& conversation) {
 
     m_text.clear();
     m_buffer.clear();
+    m_thinkPending.clear();
+    m_inThinking = false;
     m_streaming = settings.stream;
     m_finished = false;
+    ++m_attempt;
 
-    m_reply = m_nam->post(request, buildBody(conversation));
+    m_reply = m_nam->post(request, buildBody(m_conversation));
     connect(m_reply, &QNetworkReply::readyRead, this, &AiClient::onReadyRead);
     connect(m_reply, &QNetworkReply::finished, this, &AiClient::onReplyFinished);
 }
 
 void AiClient::abort() {
-    if (!m_reply) return;
+    if (m_retryTimer) m_retryTimer->stop();
+    m_retryPending = false;
+
+    if (!m_reply) {
+        m_finished = true;
+        return;
+    }
     QNetworkReply* reply = m_reply;
     m_reply = nullptr;
     m_finished = true;
     reply->disconnect(this);
     reply->abort();
     reply->deleteLater();
+}
+
+bool AiClient::retryableStatus(int httpStatus) {
+    // 429: rate limited. 5xx: relay/upstream hiccup. Everything else is the
+    // request's fault and retrying would fail the same way.
+    return httpStatus == 429 || httpStatus == 500 || httpStatus == 502
+        || httpStatus == 503 || httpStatus == 504;
+}
+
+bool AiClient::retryableNetworkError(int networkError) {
+    switch (static_cast<QNetworkReply::NetworkError>(networkError)) {
+    case QNetworkReply::TimeoutError:
+    case QNetworkReply::ConnectionRefusedError:
+    case QNetworkReply::RemoteHostClosedError:
+    case QNetworkReply::HostNotFoundError:
+    case QNetworkReply::TemporaryNetworkFailureError:
+    case QNetworkReply::NetworkSessionFailedError:
+    case QNetworkReply::ProxyConnectionClosedError:
+    case QNetworkReply::ProxyTimeoutError:
+    case QNetworkReply::InternalServerError:
+    case QNetworkReply::ServiceUnavailableError:
+    case QNetworkReply::UnknownNetworkError:
+        return true;
+    default:
+        return false;
+    }
 }
 
 QByteArray AiClient::buildBody(const AiConversation& conversation) const {
@@ -178,7 +291,12 @@ void AiClient::handleSseLine(const QByteArray& rawLine) {
     if (choices.isEmpty()) return;
     const QJsonObject choice = choices.first().toObject();
     const QJsonObject delta = choice.value(QStringLiteral("delta")).toObject();
-    const QString content = contentToString(delta.value(QStringLiteral("content")));
+    const QString raw = contentToString(delta.value(QStringLiteral("content")));
+    if (raw.isEmpty()) return;
+
+    // Reasoning models may stream the chain of thought inside `content` with
+    // <think> tags; strip it so only the answer reaches the transcript.
+    const QString content = stripThinking(raw);
     if (content.isEmpty()) return;
 
     m_text += content;
@@ -202,9 +320,38 @@ void AiClient::onReplyFinished() {
 
     if (reply->error() != QNetworkReply::NoError) {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const int networkError = static_cast<int>(reply->error());
+        const QString errorText = reply->errorString();
+        const QByteArray retryAfter = reply->rawHeader("Retry-After");
         const QByteArray errorBody = reply->readAll();
         const QString detail = QString::fromUtf8(errorBody).trimmed().left(400);
         reply->deleteLater();
+
+        // Retry only when nothing has been streamed yet: restarting after a
+        // partial answer would append a second copy of the text.
+        const bool canRetry = m_text.isEmpty() && m_attempt < m_maxAttempts
+            && (retryableNetworkError(networkError) || retryableStatus(status));
+
+        if (canRetry) {
+            // Backoff: 1s, 2s, 4s ... A 429 additionally honours Retry-After.
+            int delayMs = 1000 * (1 << qBound(0, m_attempt - 1, 4));
+            if (status == 429) {
+                bool ok = false;
+                const int seconds = QString::fromLatin1(retryAfter).toInt(&ok);
+                if (ok && seconds > 0) delayMs = qMax(delayMs, seconds * 1000);
+                delayMs = qMax(delayMs, 2000);
+            }
+            delayMs = qBound(500, delayMs, 30000);
+
+            m_retryPending = true;
+            const QString reason = status > 0
+                ? QStringLiteral("HTTP %1").arg(status)
+                : errorText;
+            emit retrying(m_attempt, m_maxAttempts, reason);
+            m_retryTimer->start(delayMs);
+            return;
+        }
+
         QString message = tr("AI 请求失败");
         if (status > 0) message += QStringLiteral("（HTTP %1）").arg(status);
         if (!detail.isEmpty()) message += QStringLiteral("：") + detail;
@@ -228,6 +375,10 @@ void AiClient::onReplyFinished() {
                                      .value(QStringLiteral("message"))
                                      .toObject()
                                      .value(QStringLiteral("content")));
+        // Same reasoning-stripping as the streaming path.
+        m_thinkPending.clear();
+        m_inThinking = false;
+        m_text = stripThinking(m_text, /*flush=*/true);
     } else {
         reply->deleteLater();
     }

@@ -13033,8 +13033,57 @@ void DocumentViewport::createMarkdownNoteForSlot(int slotIndex)
     update();
 }
 
-// ===== Object Z-Order (Phase O2.8) =====
+QString DocumentViewport::createMarkdownNoteWithContent(const QString& title,
+                                                        const QString& content)
+{
+    if (m_selectedObjects.size() != 1) return QString();
 
+    LinkObject* link = dynamic_cast<LinkObject*>(m_selectedObjects[0]);
+    if (!link) return QString();
+
+    QString notesDir = m_document->notesPath();
+    if (notesDir.isEmpty()) {
+        emit userWarning(tr("Cannot create note: please save the document first."));
+        return QString();
+    }
+
+    int slotIndex = -1;
+    for (int i = 0; i < LinkObject::SLOT_COUNT; ++i) {
+        if (link->linkSlots[i].isEmpty()) {
+            slotIndex = i;
+            break;
+        }
+    }
+    if (slotIndex < 0) return QString();
+
+    const QString noteId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+
+    MarkdownNote note;
+    note.id = noteId;
+    note.title = title.trimmed().isEmpty() ? tr("AI 回答") : title.trimmed().left(50);
+    note.content = content;
+
+    const QString filePath = notesDir + QLatin1Char('/') + noteId + QStringLiteral(".md");
+    if (!note.saveToFile(filePath)) {
+        emit userWarning(tr("Failed to create note file. Check disk space and permissions."));
+        return QString();
+    }
+
+    link->linkSlots[slotIndex].type = LinkSlot::Type::Markdown;
+    link->linkSlots[slotIndex].markdownNoteId = noteId;
+
+    markLinkContainerDirtyAndRefreshOutline(link);
+
+    emit documentModified();
+    // Same ordering as createMarkdownNoteForSlot: the slot buttons must be
+    // correct before the sidebar opens the note.
+    emit linkSlotsChanged();
+    emit requestOpenMarkdownNote(noteId, link->id);
+    update();
+    return noteId;
+}
+
+// ===== Object Z-Order (Phase O2.8) =====
 void DocumentViewport::bringSelectedToFront()
 {
     #ifdef SPEEDYNOTE_DEBUG
