@@ -84,7 +84,14 @@ std::shared_ptr<JKQTMathText> createMath(const QString& latex, int fontPx,
     math->useXITS(true, true);
     math->setFontSizePixels(qMax(6, fontPx));
     math->setFontColor(fg);
-    if (!math->parse(latex)) return nullptr;
+
+    // Display formulas arrive wrapped in $...$ (see MarkdownMath::displayLatex):
+    // that wrapper is what makes the parser switch to display style. It only
+    // works through the single-line parser, so any real newline in the source is
+    // flattened first — LaTeX line breaks are "\\", not "\n".
+    QString source = latex;
+    source.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    if (!math->parse(source, JKQTMathText::ParseOptions())) return nullptr;
     return math;
 }
 

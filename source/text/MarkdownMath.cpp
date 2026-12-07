@@ -78,20 +78,19 @@ bool acceptableBody(const QString& body, bool block) {
         && !body.contains(QLatin1Char('\n'));
 }
 
-/// Rewrite a display formula so its fractions are typeset at display size.
+/// Put a display formula into display style.
 ///
-/// JKQTMathText has no notion of display vs text style: it treats \frac as
-/// \tfrac and shrinks the numerator and denominator to 0.7x. LaTeX — and the
-/// KaTeX/MathJax rendering this is compared against — keeps them at full size
-/// inside $$...$$, which is why fractions in display formulas looked smaller
-/// than the surrounding text. \dfrac is the exact instruction for that, the
-/// parser knows it, and draw() does not downgrade it.
+/// JKQTMathText only switches style when it sees a $...$ wrapper: the "equation"
+/// environment it creates calls beginMathMode(), which defaults to
+/// displaystyle. Formula sources have no floating $, so passing bare LaTeX left
+/// everything in text style — \frac was downgraded to \tfrac (0.7x) and \sum
+/// used its small glyph, which is why it came out smaller than \lim.
 ///
-/// Inline math is left alone: a small fraction is correct there.
+/// Wrapping display math in $...$ makes the parser take the display path:
+/// fractions keep the body size, \sum gets its display glyph, and nested
+/// fractions still shrink one level, exactly like LaTeX.
 QString displayLatex(const QString& latex) {
-    QString out = latex;
-    out.replace(QLatin1String("\\frac"), QLatin1String("\\dfrac"));
-    return out;
+    return QLatin1Char('$') + latex + QLatin1Char('$');
 }
 
 /// Drop the optional row-gap argument of a row break: "\\[10pt]".
@@ -259,9 +258,9 @@ qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
 
     qreal requiredWidth = 0.0;
     for (const Segment& segment : segments) {
-        // Display formulas get \dfrac so their fractions keep the body size
-        // (see displayLatex()), and every formula loses the "\\[10pt]" row-gap
-        // argument the parser cannot read (see stripRowGapArgs()).
+        // Display formulas go in display style (see displayLatex()) and every
+        // formula loses the "\\[10pt]" row-gap argument the parser cannot read
+        // (see stripRowGapArgs()).
         const QString latex = stripRowGapArgs(
             segment.block ? displayLatex(segment.latex) : segment.latex);
 
