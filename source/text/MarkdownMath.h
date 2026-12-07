@@ -4,9 +4,17 @@
 // MarkdownMath - LaTeX math support for the Markdown render paths
 // ============================================================================
 // Qt's Markdown dialect (QTextDocument::setMarkdown) has no concept of math, so
-// "$x^2$" reaches the document as literal text. This module replaces
-// $...$ / $$...$$ spans with placeholder tokens, lets Qt build the document,
-// then swaps every token for a MicroTeX-rendered image resource.
+// math reaches the document as literal text. This module replaces math spans
+// with placeholder tokens, lets Qt build the document, then swaps every token
+// for a MicroTeX-rendered image resource.
+//
+// Two delimiter families are accepted, because models and note authors use
+// both:
+//
+//   $...$ / $$...$$        - the common Markdown convention
+//   \(...\) / \[...\]      - LaTeX's own delimiters. These MUST be caught
+//                            here: Qt treats "\(" as an escaped "(" and would
+//                            otherwise print the formula as plain source.
 //
 // Callers keep their existing document setup (fonts, colours, text width,
 // alignment); only two calls are added:
@@ -33,9 +41,11 @@ namespace MarkdownMath {
 
 /// One math span found in the Markdown source.
 struct Segment {
-    QString latex;  ///< Source without the surrounding dollars.
-    QString token;  ///< Placeholder that replaces the span in the document.
-    bool    block = false;  ///< True for $$...$$ (display) math.
+    QString latex;      ///< Source without the delimiters.
+    QString token;      ///< Placeholder that replaces the span in the document.
+    bool    block = false;  ///< True for $$...$$ / \[...\] (display) math.
+    QString open;       ///< Opening delimiter, restored on render failure.
+    QString close;      ///< Closing delimiter, restored on render failure.
 };
 
 /// How to render the formulas for a given document.
@@ -59,7 +69,7 @@ QString placeholderize(const QString& markdown, QVector<Segment>* segments);
  * @brief Swap every placeholder token for its rendered image.
  *
  * Must run after the document has received the placeholderized Markdown.
- * Formulas that fail to render are restored as "$latex$" text.
+ * Formulas that fail to render are restored with their original delimiters.
  */
 void injectImages(QTextDocument* document, const QVector<Segment>& segments,
                   const Options& options);

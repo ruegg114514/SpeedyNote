@@ -90,6 +90,11 @@ public:
         m_footerLayout->addStretch(1);
         m_footer->hide();
         root->addWidget(m_footer);
+
+        // Empty until content arrives. Without this a fresh bubble reserves
+        // QTextBrowser's default sizeHint as blank space (visible during
+        // streaming and, before the hide() fix, after a transcript rebuild).
+        m_body->setFixedHeight(0);
     }
 
     void applyTheme(bool darkMode) {
@@ -547,7 +552,13 @@ void AiChatPanel::refreshConversationList(const QString& filter) {
     if (!m_convListLayout) return;
 
     while (QLayoutItem* item = m_convListLayout->takeAt(0)) {
-        if (QWidget* widget = item->widget()) widget->deleteLater();
+        if (QWidget* widget = item->widget()) {
+            // deleteLater() alone leaves the widget visible until the event
+            // loop runs, so a rebuilt transcript kept the old bubble's blank
+            // rectangle around. Hide first, then delete.
+            widget->hide();
+            widget->deleteLater();
+        }
         delete item;
     }
 
@@ -665,7 +676,13 @@ void AiChatPanel::refreshConversationList(const QString& filter) {
 
 void AiChatPanel::showEmptyState() {
     while (QLayoutItem* item = m_msgLayout->takeAt(0)) {
-        if (QWidget* widget = item->widget()) widget->deleteLater();
+        if (QWidget* widget = item->widget()) {
+            // deleteLater() alone leaves the widget visible until the event
+            // loop runs, so a rebuilt transcript kept the old bubble's blank
+            // rectangle around. Hide first, then delete.
+            widget->hide();
+            widget->deleteLater();
+        }
         delete item;
     }
     auto* empty = new QLabel(tr("向 AI 提问吧\n点 ⌾ 截图会直接发送"), m_msgHost);
@@ -678,7 +695,13 @@ void AiChatPanel::showEmptyState() {
 
 void AiChatPanel::renderMessages() {
     while (QLayoutItem* item = m_msgLayout->takeAt(0)) {
-        if (QWidget* widget = item->widget()) widget->deleteLater();
+        if (QWidget* widget = item->widget()) {
+            // deleteLater() alone leaves the widget visible until the event
+            // loop runs, so a rebuilt transcript kept the old bubble's blank
+            // rectangle around. Hide first, then delete.
+            widget->hide();
+            widget->deleteLater();
+        }
         delete item;
     }
     m_streamingBubble = nullptr;
@@ -705,7 +728,11 @@ void AiChatPanel::appendMessageBubble(const AiMessage& message, bool streamingTa
                                         : QColor(QStringLiteral("#1d2939"));
 
     if (message.isUser()) {
-        if (!message.text.isEmpty()) bubble->setMarkdown(message.text, textColor, kBodyFontPx);
+        if (!message.text.isEmpty()) {
+            bubble->setMarkdown(message.text, textColor, kBodyFontPx);
+        } else {
+            bubble->body()->setFixedHeight(0);   // image-only message
+        }
         for (const QString& name : message.images) {
             const QString path = AiStore::instance().imagePath(m_conversation.id, name);
             bubble->addImage(path, [this, path]() { showImageViewer(path); });

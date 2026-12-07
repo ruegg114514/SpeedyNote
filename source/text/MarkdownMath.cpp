@@ -22,10 +22,10 @@ QString makeToken(int index) {
     return QString(kTokenOpen) + QString::number(index) + QString(kTokenClose);
 }
 
-/// Find the closing token of a math span starting at @p from.
+/// Find the closing token of a $...$ / $$...$$ span.
 /// Returns the index of the first closing '$' (block: first of the two '$$'),
 /// or -1 when the span is unterminated.
-int findMathEnd(const QString& source, int from, bool block) {
+int findDollarEnd(const QString& source, int from, bool block) {
     const int n = source.size();
     for (int j = from; j < n; ++j) {
         const QChar c = source.at(j);
@@ -44,10 +44,39 @@ int findMathEnd(const QString& source, int from, bool block) {
     return -1;
 }
 
+/// Find the closing "\\)" or "\\]" of a LaTeX-delimited span.
+/// Returns the index of the backslash that starts the closer, or -1.
+int findLatexEnd(const QString& source, int from, bool display) {
+    const int n = source.size();
+    const QChar closer = display ? QLatin1Char(']') : QLatin1Char(')');
+    for (int j = from; j < n; ++j) {
+        const QChar c = source.at(j);
+        if (c == QLatin1Char('\\')) {
+            if (j + 1 < n && source.at(j + 1) == closer) return j;
+            ++j;  // skip the escaped character (e.g. "\\(" inside the body)
+            continue;
+        }
+        if (!display && c == QLatin1Char('\n')) {
+            return -1;  // inline math never spans a line break
+        }
+    }
+    return -1;
+}
+
 QTextCursor findToken(QTextDocument* document, const QString& token) {
     QTextCursor cursor(document);
     cursor.movePosition(QTextCursor::Start);
     return document->find(token, cursor);
+}
+
+/// A math span is only accepted when it actually carries a formula. This also
+/// keeps currency-style "$ 5" and stray brackets out of the math path.
+bool acceptableBody(const QString& body, bool block) {
+    if (body.trimmed().isEmpty()) return false;
+    if (block) return true;
+    return !body.at(0).isSpace()
+        && !body.at(body.length() - 1).isSpace()
+        && !body.contains(QLatin1Char('\n'));
 }
 
 }  // namespace
@@ -83,43 +112,73 @@ QString placeholderize(const QString& markdown, QVector<Segment>* segments) {
             continue;
         }
 
-        // ---- "\$" is a literal dollar sign, not a delimiter --------------
-        if (ch == QLatin1Char('\\') && i + 1 < n
-            && markdown.at(i + 1) == QLatin1Char('$')) {
-            out += markdown.mid(i, 2);
-            i += 2;
+        // ---- backslash: escapes and LaTeX-style math delimiters ----------
+        if (ch == QLatin1Char('\\') && i + 1 < n) {
+            const QChar next = markdown.at(i + 1);
+
+            // "\$" is a literal dollar sign, not a delimiter.
+            if (next == QLatin1Char('$')) {
+                out += markdown.mid(i, 2);
+                i += 2;
+                continue;
+            }
+            // "\\" is an escaped backslash; copy both so the second one is
+            // never mistaken for the start of "\(" / "\[".
+            if (next == QLatin1Char('\\')) {
+                out += markdown.mid(i, 2);
+                i += 2;
+                continue;
+            }
+            // \(...\) / \[...\]: LaTeX's own delimiters. Qt's Markdown parser
+            // would turn "\(" into a plain "(" and print the formula source,
+            // so these must be captured before the document sees them.
+            if (next == QLatin1Char('(') || next == QLatin1Char('[')) {
+                const bool display = next == QLatin1Char('[');
+                const int bodyStart = i + 2;
+                const int close = findLatexEnd(markdown, bodyStart, display);
+                if (close >= 0) {
+                    const QString body = markdown.mid(bodyStart, close - bodyStart);
+                    if (acceptableBody(body, display)) {
+                        Segment segment;
+                        segment.latex = body;
+                        segment.token = makeToken(segments ? segments->size() : 0);
+                        segment.block = display;
+                        segment.open = display ? QStringLiteral("\\[")
+                                               : QStringLiteral("\\(");
+                        segment.close = display ? QStringLiteral("\\]")
+                                                : QStringLiteral("\\)");
+                        if (segments) segments->append(segment);
+                        out += segment.token;
+                        i = close + 2;
+                        continue;
+                    }
+                }
+            }
+            out += ch;
+            ++i;
             continue;
         }
 
+        // ---- $...$ / $$...$$ ---------------------------------------------
         if (ch == QLatin1Char('$')) {
             const bool block = (i + 1 < n && markdown.at(i + 1) == QLatin1Char('$'));
             const int bodyStart = i + (block ? 2 : 1);
-            const int close = findMathEnd(markdown, bodyStart, block);
+            const int close = findDollarEnd(markdown, bodyStart, block);
             if (close >= 0) {
                 const QString body = markdown.mid(bodyStart, close - bodyStart);
-                bool valid = !body.trimmed().isEmpty();
-                if (valid && !block) {
-                    // A lone currency-style "$ 5" must not become math.
-                    valid = !body.at(0).isSpace()
-                            && !body.at(body.length() - 1).isSpace()
-                            && !body.contains(QLatin1Char('\n'));
-                }
-                if (valid) {
-                    const int index = segments ? segments->size() : 0;
-                    const QString token = makeToken(index);
-                    if (segments) {
-                        Segment segment;
-                        segment.latex = body;
-                        segment.token = token;
-                        segment.block = block;
-                        segments->append(segment);
-                    }
-                    out += token;
+                if (acceptableBody(body, block)) {
+                    Segment segment;
+                    segment.latex = body;
+                    segment.token = makeToken(segments ? segments->size() : 0);
+                    segment.block = block;
+                    segment.open = block ? QStringLiteral("$$") : QStringLiteral("$");
+                    segment.close = block ? QStringLiteral("$$") : QStringLiteral("$");
+                    if (segments) segments->append(segment);
+                    out += segment.token;
                     i = block ? close + 2 : close + 1;
                     continue;
                 }
             }
-            // Unterminated / invalid: emit the dollar literally.
             out += ch;
             ++i;
             continue;
@@ -141,12 +200,11 @@ void injectImages(QTextDocument* document, const QVector<Segment>& segments,
             segment.latex, options.fontPx, options.color, options.dpr);
 
         if (!math.ok) {
-            // Restore the original source rather than swallowing it.
+            // Restore the original source (with its own delimiters) rather
+            // than swallowing the formula.
             QTextCursor cursor = findToken(document, segment.token);
             if (!cursor.isNull()) {
-                cursor.insertText(segment.block
-                    ? QStringLiteral("$$%1$$").arg(segment.latex)
-                    : QStringLiteral("$%1$").arg(segment.latex));
+                cursor.insertText(segment.open + segment.latex + segment.close);
             }
             continue;
         }
