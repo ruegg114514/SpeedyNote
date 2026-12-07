@@ -248,7 +248,7 @@ public:
                 // Minimum stroke width is now enforced at capture time in
                 // DocumentViewport (per pen preset), so the stored per-point
                 // pressure already embeds the floor.  No qMax() needed here.
-                qreal width = stroke.baseThickness * stroke.points[0].pressure;
+                qreal width = stroke.baseThickness * penPressureGain(stroke.points[0].pressure, stroke.style);
                 result.startCapRadius = width / 2.0;
             }
             return result;
@@ -267,7 +267,7 @@ public:
         for (int i = 0; i < n; ++i) {
             // See comment above: minimum-width floor is applied in
             // DocumentViewport at capture time, not here.
-            qreal width = stroke.baseThickness * pts[i].pressure;
+            qreal width = stroke.baseThickness * penPressureGain(pts[i].pressure, stroke.style);
             halfWidths[i] = width / 2.0;
         }
         

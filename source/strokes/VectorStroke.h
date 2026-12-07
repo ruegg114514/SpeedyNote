@@ -7,6 +7,7 @@
 // Extracted from VectorCanvas.h for modularity
 // ============================================================================
 
+#include "PenStyle.h"
 #include "StrokePoint.h"
 
 #include <QMetaType>
@@ -31,6 +32,13 @@ struct VectorStroke {
     QVector<StrokePoint> points;    ///< All points in the stroke
     QColor color;                   ///< Stroke color
     qreal baseThickness;            ///< Base thickness before pressure scaling
+    /**
+     * Pressure-to-width profile applied at render time (VectorLayer::renderStroke,
+     * the live ink tail and the PDF exporter). Defaults to the fountain nib so
+     * existing documents get the new "press and release" look; documents written
+     * before this field existed deserialize to the same default.
+     */
+    PenStyle style = PenStyle::Fountain;
     QRectF boundingBox;             ///< Cached bounding box for fast culling/hit testing
     
     /**
@@ -109,6 +117,7 @@ struct VectorStroke {
         obj["id"] = id;
         obj["color"] = color.name(QColor::HexArgb);
         obj["thickness"] = baseThickness;
+        obj["penStyle"] = penStyleToString(style);
         QJsonArray pointsArray;
         for (const auto& pt : points) {
             pointsArray.append(pt.toJson());
@@ -127,6 +136,7 @@ struct VectorStroke {
         stroke.id = obj["id"].toString();
         stroke.color = QColor(obj["color"].toString());
         stroke.baseThickness = obj["thickness"].toDouble(5.0);
+        stroke.style = penStyleFromString(obj["penStyle"].toString());
         
         // Generate UUID if missing (for backwards compatibility)
         if (stroke.id.isEmpty()) {

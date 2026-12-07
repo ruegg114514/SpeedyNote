@@ -18325,7 +18325,9 @@ void DocumentViewport::renderCurrentStrokeIncremental(QPainter& painter)
             painter.translate(snapOrigin);
         }
         
-        qreal endRadius = qMax(m_currentStroke.baseThickness * m_currentStroke.points[n - 1].pressure, 1.0) / 2.0;
+        qreal endRadius = qMax(m_currentStroke.baseThickness
+                               * penPressureGain(m_currentStroke.points[n - 1].pressure,
+                                                 m_currentStroke.style), 1.0) / 2.0;
         painter.setPen(Qt::NoPen);
         painter.setBrush(m_currentStroke.color);
         painter.drawEllipse(m_currentStroke.points[n - 1].pos, endRadius, endRadius);
