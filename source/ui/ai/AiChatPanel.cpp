@@ -145,6 +145,12 @@ public:
         options.fontPx = fontPx;
         options.color = textColor;
         options.dpr = devicePixelRatioF();
+        int availableWidth = m_body->viewport()->width();
+        if (availableWidth <= 0) {
+            QWidget* host = parentWidget();
+            availableWidth = host ? qMax(120, host->width() - 40) : 0;
+        }
+        options.textWidth = availableWidth;
         MarkdownMath::renderIntoDocument(m_body->document(), markdown, options);
         adjustBodyHeight();
     }

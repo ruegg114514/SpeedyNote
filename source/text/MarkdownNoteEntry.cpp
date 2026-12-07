@@ -274,6 +274,7 @@ void MarkdownNoteEntry::updatePreview() {
         options.fontPx = 13;  // matches the preview stylesheet below
         options.color = isDarkMode ? QColor("#e6e6e6") : QColor("#1d2939");
         options.dpr = previewBrowser->devicePixelRatioF();
+        options.textWidth = previewBrowser->viewport()->width();
         MarkdownMath::renderIntoDocument(previewBrowser->document(),
                                          noteData.content, options);
     }

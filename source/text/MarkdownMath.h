@@ -53,6 +53,10 @@ struct Options {
     int    fontPx = 16;          ///< Formula size, matched to the body text.
     QColor color  = Qt::black;   ///< Theme foreground colour.
     qreal  dpr    = 1.0;         ///< Device pixel ratio.
+    /// Available text width in logical pixels. Formulas wider than this are
+    /// scaled down, otherwise a wide matrix / piecewise block overflows the
+    /// document width and gets clipped on the right. 0 = no limit.
+    int    textWidth = 0;
 };
 
 /**

@@ -52,20 +52,38 @@ Font_qt::Font_qt(const string& family, int style, float size) {
 
 Font_qt::Font_qt(const string& file, float size)
 {
-//  qInfo() << "new font" << QString::fromStdString(file) << size;
-
   // set size for newly loaded and previously loaded font
   _font.setPointSizeF(size);
 
+  // Resolve the font file. MicroTeX asks for e.g. "fonts/base/cmmi10.ttf";
+  // SpeedyNote ships those files inside resources.qrc, so a missing on-disk
+  // file is retried as ":/fonts/base/cmmi10.ttf".
+  //
+  // The bytes are handed to QFontDatabase::addApplicationFontFromData()
+  // rather than giving a path to addApplicationFont(): on Windows a qrc path
+  // is not accepted by every font backend, and its silent failure made every
+  // symbol fall back to the system font (sum rendered as "X", sqrt as a
+  // section sign, Greek letters missing entirely).
   QString filename(QString::fromStdString(file));
-  if(!QFile::exists(filename)) {
-      filename.prepend(":/");
-//      qInfo() << "new filename" << filename;
+  QString cacheKey = filename;
+  QByteArray fontData;
+
+  QFile localFile(filename);
+  if (localFile.open(QIODevice::ReadOnly)) {
+    fontData = localFile.readAll();
+  } else {
+    QString resourceName = filename;
+    if (!resourceName.startsWith(QLatin1String(":/")))
+      resourceName.prepend(QLatin1String(":/"));
+    cacheKey = resourceName;
+    QFile resourceFile(resourceName);
+    if (resourceFile.open(QIODevice::ReadOnly))
+      fontData = resourceFile.readAll();
   }
 
-  if(_loaded_families.contains(filename)) {
+  if(_loaded_families.contains(cacheKey)) {
     // file already loaded
-    _font.setFamily(_loaded_families.value(filename));
+    _font.setFamily(_loaded_families.value(cacheKey));
 #ifdef HAVE_LOG
     __log << file << " already loaded, skip\n";
 #endif
@@ -73,19 +91,30 @@ Font_qt::Font_qt(const string& file, float size)
   }
 
   QFontDatabase db;
-  int id = db.addApplicationFont(filename);
+  int id = -1;
+  if (!fontData.isEmpty()) {
+    id = QFontDatabase::addApplicationFontFromData(fontData);
+  }
+  if (id == -1) {
+    // Last resort: some platforms accept a path where the data form failed
+    // (or the resource lookup itself failed).
+    id = db.addApplicationFont(cacheKey);
+  }
+
   if( id == -1 ) {
+    qWarning("MicroTeX: failed to load math font %s", qPrintable(cacheKey));
 #ifdef HAVE_LOG
     __log << file << " failed to load\n";
 #endif
   } else {
     QStringList families = db.applicationFontFamilies(id);
     if( families.size() > 0 ) {
-      _loaded_families[filename] = families.first();
+      _loaded_families[cacheKey] = families.first();
       _font.setFamily(families.first());
     } else {
+      qWarning("MicroTeX: font %s has no families", qPrintable(cacheKey));
 #ifdef HAVE_LOG
-    __log << file << " no font families found\n";
+      __log << file << " no font families found\n";
 #endif
     }
   }

@@ -220,8 +220,19 @@ void injectImages(QTextDocument* document, const QVector<Segment>& segments,
 
         QTextImageFormat format;
         format.setName(url);
-        format.setWidth(math.widthPx);
-        format.setHeight(math.heightPx);
+
+        // Keep a wide formula inside the document width. Without this a
+        // matrix or a piecewise definition that is wider than the sidebar is
+        // laid out past the right edge and the tail is clipped.
+        qreal width = math.widthPx;
+        qreal height = math.heightPx;
+        if (options.textWidth > 0 && width > qreal(options.textWidth)) {
+            const qreal scale = qreal(options.textWidth) / width;
+            width = qreal(options.textWidth);
+            height *= scale;
+        }
+        format.setWidth(width);
+        format.setHeight(height);
         // NOTE: QTextImageFormat pins the image bottom to the baseline, so a
         // formula with a real descent would sit a little high. AlignMiddle is
         // the better compromise for notes that mix CJK text and math; a
