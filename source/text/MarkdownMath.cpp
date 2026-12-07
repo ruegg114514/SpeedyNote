@@ -191,10 +191,11 @@ QString placeholderize(const QString& markdown, QVector<Segment>* segments) {
     return out;
 }
 
-void injectImages(QTextDocument* document, const QVector<Segment>& segments,
+qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
                   const Options& options) {
-    if (!document || segments.isEmpty()) return;
+    if (!document || segments.isEmpty()) return 0.0;
 
+    qreal maxImageWidth = 0.0;
     for (const Segment& segment : segments) {
         const MathImage math = MathRenderer::render(
             segment.latex, options.fontPx, options.color, options.dpr);
@@ -221,18 +222,13 @@ void injectImages(QTextDocument* document, const QVector<Segment>& segments,
         QTextImageFormat format;
         format.setName(url);
 
-        // Keep a wide formula inside the document width. Without this a
-        // matrix or a piecewise definition that is wider than the sidebar is
-        // laid out past the right edge and the tail is clipped.
-        qreal width = math.widthPx;
-        qreal height = math.heightPx;
-        if (options.textWidth > 0 && width > qreal(options.textWidth)) {
-            const qreal scale = qreal(options.textWidth) / width;
-            width = qreal(options.textWidth);
-            height *= scale;
-        }
-        format.setWidth(width);
-        format.setHeight(height);
+        // Always insert the formula at its natural size. Shrinking it to the
+        // document width made formulas visibly smaller than the body text and
+        // still clipped the right edge; the caller now widens the document
+        // (horizontal scroll) when a formula is wider than the viewport.
+        format.setWidth(math.widthPx);
+        format.setHeight(math.heightPx);
+        if (math.widthPx > maxImageWidth) maxImageWidth = math.widthPx;
         // NOTE: QTextImageFormat pins the image bottom to the baseline, so a
         // formula with a real descent would sit a little high. AlignMiddle is
         // the better compromise for notes that mix CJK text and math; a
@@ -248,15 +244,16 @@ void injectImages(QTextDocument* document, const QVector<Segment>& segments,
             cursor.setBlockFormat(blockFormat);
         }
     }
+    return maxImageWidth;
 }
 
-void renderIntoDocument(QTextDocument* document, const QString& markdown,
+qreal renderIntoDocument(QTextDocument* document, const QString& markdown,
                         const Options& options) {
-    if (!document) return;
+    if (!document) return 0.0;
     QVector<Segment> segments;
     const QString source = placeholderize(markdown, &segments);
     document->setMarkdown(source);
-    injectImages(document, segments, options);
+    return injectImages(document, segments, options);
 }
 
 }  // namespace MarkdownMath

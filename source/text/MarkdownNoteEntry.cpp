@@ -274,9 +274,17 @@ void MarkdownNoteEntry::updatePreview() {
         options.fontPx = 16;  // preview text is 13px; TeX em runs smaller
         options.color = isDarkMode ? QColor("#e6e6e6") : QColor("#1d2939");
         options.dpr = previewBrowser->devicePixelRatioF();
-        options.textWidth = previewBrowser->viewport()->width();
-        MarkdownMath::renderIntoDocument(previewBrowser->document(),
-                                         noteData.content, options);
+        const qreal maxFormulaWidth = MarkdownMath::renderIntoDocument(
+            previewBrowser->document(), noteData.content, options);
+        const int viewWidth = previewBrowser->viewport()->width();
+        if (viewWidth > 0) {
+            if (maxFormulaWidth > qreal(viewWidth)) {
+                previewBrowser->document()->setTextWidth(qRound(maxFormulaWidth) + 6);
+                previewBrowser->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+            } else {
+                previewBrowser->document()->setTextWidth(viewWidth);
+            }
+        }
     }
     adjustPreviewHeight();
 }
@@ -292,7 +300,10 @@ void MarkdownNoteEntry::adjustPreviewHeight() {
         return;
     }
 
-    previewBrowser->document()->setTextWidth(viewportWidth);
+    // updatePreview() widens the document when a formula is wider than the
+    // viewport (horizontal scroll); do not shrink that back here.
+    if (previewBrowser->document()->textWidth() < viewportWidth)
+        previewBrowser->document()->setTextWidth(viewportWidth);
     int docHeight = static_cast<int>(previewBrowser->document()->size().height())
                     + (previewBrowser->height() - previewBrowser->viewport()->height())
                     + 2;

@@ -53,10 +53,6 @@ struct Options {
     int    fontPx = 16;          ///< Formula size, matched to the body text.
     QColor color  = Qt::black;   ///< Theme foreground colour.
     qreal  dpr    = 1.0;         ///< Device pixel ratio.
-    /// Available text width in logical pixels. Formulas wider than this are
-    /// scaled down, otherwise a wide matrix / piecewise block overflows the
-    /// document width and gets clipped on the right. 0 = no limit.
-    int    textWidth = 0;
 };
 
 /**
@@ -74,12 +70,18 @@ QString placeholderize(const QString& markdown, QVector<Segment>* segments);
  *
  * Must run after the document has received the placeholderized Markdown.
  * Formulas that fail to render are restored with their original delimiters.
+ *
+ * @return The widest formula image in logical pixels. Callers use it to set a
+ *         document width that fits the widest formula: a QTextDocument clips
+ *         an inline image that is wider than its text width, so a matrix or a
+ *         long line would otherwise lose its right edge.
  */
-void injectImages(QTextDocument* document, const QVector<Segment>& segments,
-                  const Options& options);
+qreal injectImages(QTextDocument* document, const QVector<Segment>& segments,
+                   const Options& options);
 
 /// Convenience helper: placeholderize, setMarkdown and inject in one call.
-void renderIntoDocument(QTextDocument* document, const QString& markdown,
-                        const Options& options);
+/// @return The widest formula image in logical pixels (0 when none).
+qreal renderIntoDocument(QTextDocument* document, const QString& markdown,
+                         const Options& options);
 
 }  // namespace MarkdownMath

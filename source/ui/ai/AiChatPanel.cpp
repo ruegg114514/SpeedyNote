@@ -150,8 +150,18 @@ public:
             QWidget* host = parentWidget();
             availableWidth = host ? qMax(120, host->width() - 40) : 0;
         }
-        options.textWidth = availableWidth;
-        MarkdownMath::renderIntoDocument(m_body->document(), markdown, options);
+        const qreal maxFormulaWidth =
+            MarkdownMath::renderIntoDocument(m_body->document(), markdown, options);
+        if (availableWidth > 0) {
+            if (maxFormulaWidth > qreal(availableWidth)) {
+                // Keep the formula at its natural size and let the viewport
+                // scroll horizontally instead of clipping the right edge.
+                m_body->document()->setTextWidth(qRound(maxFormulaWidth) + 6);
+                m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+            } else {
+                m_body->document()->setTextWidth(availableWidth);
+            }
+        }
         adjustBodyHeight();
     }
 
@@ -208,7 +218,10 @@ public:
             if (QWidget* host = parentWidget())
                 width = qMax(120, host->width() - 40);
         }
-        if (width > 0) m_body->document()->setTextWidth(width);
+        // setMarkdown() may already have widened the document to fit a wide
+        // formula; only fill in the width when it was never set.
+        if (m_body->document()->textWidth() <= 0 && width > 0)
+            m_body->document()->setTextWidth(width);
         const int height = qCeil(m_body->document()->size().height()) + 4;
         m_body->setFixedHeight(qMax(24, height));
     }

@@ -520,7 +520,6 @@ std::unique_ptr<TextBoxLayoutResult> TextBoxObject::buildLayout(
         mathOptions.fontPx = baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16;
         mathOptions.color = input.fontColor.isValid() ? input.fontColor : QColor(60, 60, 60);
         mathOptions.dpr = 1.0;
-        mathOptions.textWidth = qRound(contentWidth);
         QVector<MarkdownMath::Segment> mathSegments;
 
         result->document->setDefaultFont(baseFont);
@@ -549,7 +548,6 @@ std::unique_ptr<TextBoxLayoutResult> TextBoxObject::buildLayout(
         mathOptions.fontPx = baseFont.pixelSize() > 0 ? baseFont.pixelSize() : 16;
         mathOptions.color = input.fontColor.isValid() ? input.fontColor : QColor(60, 60, 60);
         mathOptions.dpr = 1.0;
-        mathOptions.textWidth = qRound(contentWidth);
         QVector<MarkdownMath::Segment> mathSegments;
 
         result->document->setMarkdown(
