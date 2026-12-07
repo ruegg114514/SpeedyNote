@@ -108,17 +108,27 @@ MathImage MathRenderer::render(const QString& latex, int fontPx, const QColor& f
     // that overhang or stack (limits, enlarged delimiters, tall cases) still
     // fit and we can crop to the painted box afterwards.
     const qreal pad = 10.0;
+
+    // Supersample for the device. A 1:1 bitmap gets upscaled by Qt when the
+    // object is painted on a high-DPI tablet, which is why formulas came out
+    // softer than the surrounding text (that one is a vector font). Rendering
+    // at dpr and letting Qt scale it back down keeps the glyph edges. Capped
+    // at 2x so a dense matrix does not explode the canvas.
+    const qreal renderScale = qBound<qreal>(1.0, dpr, 2.0);
+
     const qreal canvasWidth = qMax<qreal>(reported.width() * 1.6 + 160.0, 320.0);
     const qreal canvasHeight = qMax<qreal>(reported.height() * 1.6 + 160.0,
                                            (ascent + descent) * 1.6 + 160.0);
 
-    QImage canvas(qCeil(canvasWidth), qCeil(canvasHeight),
+    QImage canvas(qCeil(canvasWidth * renderScale),
+                  qCeil(canvasHeight * renderScale),
                   QImage::Format_ARGB32_Premultiplied);
     canvas.fill(Qt::transparent);
 
     QPainter painter(&canvas);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
+    painter.scale(renderScale, renderScale);
     painter.translate(pad, pad + ascent);
     math.draw(painter, 0.0, 0.0, false);
     painter.end();
@@ -126,17 +136,19 @@ MathImage MathRenderer::render(const QString& latex, int fontPx, const QColor& f
     QRect bounds = paintedBounds(canvas);
     if (bounds.isEmpty()) return out;
 
-    // Keep a 2px transparent border so overhanging antialiased pixels are not
-    // clipped by the image edge when Qt draws it.
-    bounds.adjust(-2, -2, 2, 2);
+    // Keep a small transparent border so overhanging antialiased pixels are not
+    // clipped by the image edge when Qt draws it. The border is in device
+    // pixels now, so scale it.
+    const int border = qCeil(2.0 * renderScale);
+    bounds.adjust(-border, -border, border, border);
     bounds = bounds.intersected(canvas.rect());
 
     QImage image = canvas.copy(bounds);
 
     out.image = image;
-    out.widthPx = bounds.width();
-    out.heightPx = bounds.height();
-    out.depthPx = qMax<qreal>(0.0, (pad + ascent) - (bounds.top() + 2));
+    out.widthPx = bounds.width() / renderScale;
+    out.heightPx = bounds.height() / renderScale;
+    out.depthPx = qMax<qreal>(0.0, (pad + ascent) - bounds.top() / renderScale);
     out.ok = true;
 
     renderCache().insert(key, CacheEntry{image, out.widthPx, out.heightPx, out.depthPx});

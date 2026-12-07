@@ -240,6 +240,7 @@ public:
         } else {
             m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         }
+        m_requiredWidth = required;
 
         adjustBodyHeight();
     }
@@ -277,8 +278,18 @@ public:
         // body hundreds of lines tall (the "blank block" under a reply) — and,
         // with a long transcript, a layout storm that looks like a freeze.
         const int width = bodyWidth() > 0 ? bodyWidth() : 300;
-        if (m_body->document()->textWidth() <= 0)
-            m_body->document()->setTextWidth(width);
+
+        // Keep the document width in step with the column. Only a formula that
+        // had to keep its natural size may keep the document wider; otherwise
+        // a stale width from the first (pre-layout) render would make the
+        // document wrap at the wrong place and reserve far too much height —
+        // the big empty area under short answers.
+        const qreal target = m_requiredWidth > 0.0
+            ? qMax<qreal>(m_requiredWidth, width)
+            : qreal(width);
+        if (qAbs(m_body->document()->textWidth() - target) > 0.5)
+            m_body->document()->setTextWidth(target);
+
         const int height = qCeil(m_body->document()->size().height()) + 4;
         m_body->setFixedHeight(qMax(24, height));
     }
@@ -326,6 +337,9 @@ private:
     // actually contains math, at a meaningfully different width, needs it.
     bool m_markdownHasMath = false;
     int  m_lastRenderWidth = 0;
+    // Document width the last render asked for on behalf of a too-wide
+    // formula; 0 when the document simply tracks the column.
+    qreal m_requiredWidth = 0.0;
 };
 
 // ============================================================================
