@@ -33,7 +33,8 @@ public:
         None,       ///< Nothing confirmed (rejected / closed)
         InsertOnly, ///< Historical behaviour: insert as an ImageObject
         MemoKeep,   ///< Insert as an ImageObject AND add a memo
-        MemoCut     ///< Add a memo only, leave the page untouched
+        MemoCut,    ///< Add a memo only, leave the page untouched
+        AiAsk       ///< Send the region straight to the AI panel
     };
 
     explicit ScreenClipWidget(const QPixmap& screenShot,
@@ -84,7 +85,7 @@ private:
     /// Memo (cut). Hit-tested in mousePressEvent so they work with touch taps
     /// as well as mouse clicks.
     enum ButtonIndex { CancelButton = 0, ConfirmButton, MemoKeepButton,
-                       MemoCutButton, ButtonCount };
+                       MemoCutButton, AiButton, ButtonCount };
     QRect actionButtonRect(int index) const;
 
     QPixmap m_shot;         ///< The captured viewport content (device-pixel sized)

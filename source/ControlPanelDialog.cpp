@@ -40,11 +40,16 @@
 #include <QSet>
 #include <QColor>
 #include <QFrame>
+#include <QSpinBox>
+#include <QDoubleSpinBox>
+#include <QLineEdit>
+#include <QTextEdit>
 #include <QScrollArea>
 #include <algorithm>
 #include <vector>
 
 #include "core/PalmRejectionSettings.h"
+#include "ai/AiSettings.h"
 #include "core/ViewportPerfSettings.h"
 
 // Android/iOS keyboard fix (BUG-A001)
@@ -2249,6 +2254,101 @@ void ControlPanelDialog::createStylusTab() {
 
     layout->addStretch();
     tabWidget->addTab(stylusTab, tr("防误触"));
+
+    // =========================================================================
+    // AI tab: OpenAI-compatible chat provider used by the right-sidebar panel.
+    // =========================================================================
+    QWidget* aiTab = new QWidget(tabWidget);
+    auto* aiLayout = new QVBoxLayout(aiTab);
+    aiLayout->setContentsMargins(16, 16, 16, 16);
+    aiLayout->setSpacing(10);
+
+    auto* aiInfo = new QLabel(tr("AI 问答走 OpenAI 兼容接口（/chat/completions），可填 DeepSeek、OpenAI、"
+                                 "Moonshot、本地 Ollama 等。改动立即保存；API Key 以明文保存在本机 QSettings 中。"),
+                              aiTab);
+    aiInfo->setWordWrap(true);
+    aiInfo->setStyleSheet("color: gray; font-size: 11px;");
+    aiLayout->addWidget(aiInfo);
+
+    auto* aiForm = new QFormLayout();
+    aiForm->setSpacing(8);
+
+    auto* aiBaseUrlEdit = new QLineEdit(aiSettings().baseUrl, aiTab);
+    aiBaseUrlEdit->setPlaceholderText(QStringLiteral("https://api.deepseek.com/v1"));
+    aiForm->addRow(tr("接口地址"), aiBaseUrlEdit);
+
+    auto* aiModelEdit = new QLineEdit(aiSettings().model, aiTab);
+    aiModelEdit->setPlaceholderText(QStringLiteral("deepseek-chat"));
+    aiForm->addRow(tr("模型"), aiModelEdit);
+
+    auto* aiKeyEdit = new QLineEdit(aiSettings().apiKey, aiTab);
+    aiKeyEdit->setEchoMode(QLineEdit::Password);
+    aiKeyEdit->setPlaceholderText(tr("sk-..."));
+    aiForm->addRow(tr("API Key"), aiKeyEdit);
+
+    auto* aiStreamCheck = new QCheckBox(tr("流式输出（边生成边显示）"), aiTab);
+    aiStreamCheck->setChecked(aiSettings().stream);
+    aiForm->addRow(QString(), aiStreamCheck);
+
+    auto* aiMaxTokensSpin = new QSpinBox(aiTab);
+    aiMaxTokensSpin->setRange(64, 8192);
+    aiMaxTokensSpin->setSingleStep(64);
+    aiMaxTokensSpin->setValue(aiSettings().maxTokens);
+    aiForm->addRow(tr("最大输出 token"), aiMaxTokensSpin);
+
+    auto* aiTempSpin = new QDoubleSpinBox(aiTab);
+    aiTempSpin->setRange(0.0, 2.0);
+    aiTempSpin->setSingleStep(0.1);
+    aiTempSpin->setDecimals(1);
+    aiTempSpin->setValue(aiSettings().temperature);
+    aiForm->addRow(tr("温度"), aiTempSpin);
+
+    aiLayout->addLayout(aiForm);
+
+    aiLayout->addWidget(new QLabel(tr("系统提示词"), aiTab));
+    auto* aiSystemEdit = new QTextEdit(aiTab);
+    aiSystemEdit->setPlainText(aiSettings().systemPrompt);
+    aiSystemEdit->setFixedHeight(84);
+    aiLayout->addWidget(aiSystemEdit);
+
+    aiLayout->addWidget(new QLabel(tr("截图默认提问（截图后直接发送时使用）"), aiTab));
+    auto* aiShotEdit = new QTextEdit(aiTab);
+    aiShotEdit->setPlainText(aiSettings().defaultShotPrompt);
+    aiShotEdit->setFixedHeight(56);
+    aiLayout->addWidget(aiShotEdit);
+
+    auto* aiStatus = new QLabel(tr("未配置接口或 Key 时，AI 面板只显示提示，不会发请求。"), aiTab);
+    aiStatus->setStyleSheet("color: gray; font-size: 11px;");
+    aiLayout->addWidget(aiStatus);
+    aiLayout->addStretch();
+
+    auto saveAi = [aiBaseUrlEdit, aiModelEdit, aiKeyEdit, aiStreamCheck,
+                   aiMaxTokensSpin, aiTempSpin, aiSystemEdit, aiShotEdit]() {
+        AiSettings& s = aiSettings();
+        s.baseUrl = aiBaseUrlEdit->text().trimmed();
+        s.model = aiModelEdit->text().trimmed();
+        s.apiKey = aiKeyEdit->text().trimmed();
+        s.stream = aiStreamCheck->isChecked();
+        s.maxTokens = aiMaxTokensSpin->value();
+        s.temperature = aiTempSpin->value();
+        s.systemPrompt = aiSystemEdit->toPlainText();
+        s.defaultShotPrompt = aiShotEdit->toPlainText();
+        s.save();
+    };
+    connect(aiBaseUrlEdit, &QLineEdit::editingFinished, this, saveAi);
+    connect(aiModelEdit, &QLineEdit::editingFinished, this, saveAi);
+    connect(aiKeyEdit, &QLineEdit::editingFinished, this, saveAi);
+    connect(aiStreamCheck, &QCheckBox::toggled, this, [saveAi](bool) { saveAi(); });
+    connect(aiMaxTokensSpin, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, [saveAi](int) { saveAi(); });
+    connect(aiTempSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+            this, [saveAi](double) { saveAi(); });
+    connect(aiSystemEdit, &QTextEdit::textChanged, this, saveAi);
+    connect(aiShotEdit, &QTextEdit::textChanged, this, saveAi);
+
+    tabWidget->addTab(aiTab, tr("AI"));
+
+
 }
 
 

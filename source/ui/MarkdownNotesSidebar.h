@@ -36,6 +36,7 @@
 #include "sidebars/LinkOutlineEntry.h"
 
 class Document;
+class AiChatPanel;
 class MemoGalleryWidget;
 class NotesTreePanel;
 class QButtonGroup;
@@ -61,6 +62,16 @@ public:
 
     /// Switch between the memo gallery (true) and the markdown notes (false).
     void setMemoMode(bool memoMode);
+
+    // ---------- AI ----------
+    /// True while the AI chat page is showing.
+    bool isAiMode() const { return m_aiMode; }
+
+    /// Switch to the AI page and sync the mode buttons.
+    void setAiMode();
+
+    /// The AI page widget (nullptr only during construction).
+    AiChatPanel* aiPanel() const { return aiPanelWidget; }
 
     // ---------- Outline ----------
     /// Where the panel resolves note IDs to .md files.  Safe to call every
@@ -126,6 +137,9 @@ signals:
     void searchRequested(const QString& query, int fromPage, int toPage);
     void reloadNotesRequested();
 
+    // AI page
+    void aiScreenshotRequested();
+
     // Memos (随记) - forwarded from the gallery
     void memoOpenRequested(const QString& memoId);
     void memoDeleteRequested(const QString& memoId);
@@ -159,10 +173,14 @@ private:
     QWidget*     modeSwitch       = nullptr;
     QPushButton* memoModeButton   = nullptr;
     QPushButton* notesModeButton  = nullptr;
+    QPushButton* aiModeButton     = nullptr;
     QButtonGroup* modeButtonGroup = nullptr;
 
     // Memo gallery (随记)
     MemoGalleryWidget* memoGallery = nullptr;
+
+    // AI chat (third page of the same sidebar)
+    AiChatPanel* aiPanelWidget = nullptr;
 
     // Search UI
     QWidget*    searchContainer   = nullptr;
@@ -196,6 +214,9 @@ private:
     /// gallery is the default page: the sidebar is the memos browser now, and
     /// the markdown notes tree is one tab away.
     bool m_memoMode = true;
+
+    /// True while the AI page is the visible page.
+    bool m_aiMode = false;
 
     // Search state
     bool searchMode = false;

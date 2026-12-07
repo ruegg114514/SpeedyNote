@@ -29,6 +29,7 @@ enum class TouchGestureMode {
 #include "Page.h"
 #include "ToolType.h"
 #include <QHash>
+#include <QImage>
 #include "ViewportPerfMonitor.h"
 #include "../objects/HighlightRegion.h"
 #include "../objects/TextBoxObject.h"
@@ -2845,6 +2846,15 @@ signals:
      * documentModified() (which fires for every stroke).
      */
     void memosChanged();
+
+    /**
+     * @brief Emitted when the user confirms a capture with "发送给 AI".
+     *
+     * The region is NOT inserted on the page and no memo is created; the host
+     * opens the AI sidebar (if hidden) and sends the image straight to the
+     * model. pageIndex is -1 for edgeless documents.
+     */
+    void aiRegionCaptured(const QImage& image, int pageIndex);
     
     /**
      * @brief Emitted when a specific page's content changes (for targeted thumbnail refresh).

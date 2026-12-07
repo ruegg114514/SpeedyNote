@@ -1,10 +1,12 @@
 #include "MainWindow.h"
+#include "ui/ai/AiChatPanel.h"
 
 #include <functional>               // Plan A2: std::function for outline walk
 #include "core/DocumentViewport.h"  // Phase 3.1: New viewport architecture
 #include "core/Document.h"          // Phase 3.1: Document class
 #include "core/Page.h"              // Phase P.4.6: For thumbnail rendering
-#include "core/PalmRejectionSettings.h"  // Anti-mistouch guards (configurable)
+#include "core/PalmRejectionSettings.h"
+#include "ai/AiSettings.h"  // Anti-mistouch guards (configurable)
 #include "core/ViewportPerfSettings.h"   // Gesture snapshot resolution knob
 #include "layers/VectorLayer.h"     // Phase P.4.6: For thumbnail rendering
 #include <QPainter>                 // Phase P.4.6: For thumbnail rendering
@@ -2715,6 +2717,21 @@ void MainWindow::connectViewportScrollSignals(DocumentViewport* viewport) {
         if (isActiveWindow()) updateObjectActionsEnabled();
     });
     
+    // AI: a "发送给 AI" capture is sent straight to the sidebar's AI page.
+    // The sidebar opens on demand and the request fires immediately, without
+    // an attachment tray.
+    connect(viewport, &DocumentViewport::aiRegionCaptured, this,
+            [this](const QImage& image, int pageIndex) {
+                if (!markdownNotesSidebar) return;
+                if (!markdownNotesSidebar->isVisible()) {
+                    toggleMarkdownNotesSidebar();
+                }
+                markdownNotesSidebar->setAiMode();
+                if (AiChatPanel* panel = markdownNotesSidebar->aiPanel()) {
+                    panel->askScreenshot(image, pageIndex);
+                }
+            });
+
     // MAC.7: initial sync for the new viewport's selection / tool state.
     // MAC.7 review fix: same isActiveWindow gate as the signal handlers above.
     if (isActiveWindow()) updateObjectActionsEnabled();
@@ -5819,6 +5836,7 @@ void MainWindow::loadUserSettings() {
     // guards now (singleTouchOnly) - loading afterwards would overwrite the
     // value the toolbar just pushed.
     palmRejection().load();
+    aiSettings().load();
 
     // Block manual zoom: off by default, which is how the app behaved before
     // the button existed. It used to be stored under its own key; adopt that
@@ -6372,6 +6390,15 @@ void MainWindow::setupMemos()
             m_memoHint->hide();
         }
     });
+
+    // AI page: the composer's camera button runs the same in-app capture as
+    // the toolbar's; aiRegionCaptured routes the result to the AI tab.
+    connect(markdownNotesSidebar, &MarkdownNotesSidebar::aiScreenshotRequested, this,
+            [this]() {
+                if (DocumentViewport* vp = currentViewport()) {
+                    vp->captureScreenAndInsert();
+                }
+            });
 
     // Gallery actions -> window
     connect(markdownNotesSidebar, &MarkdownNotesSidebar::memoOpenRequested,

@@ -101,6 +101,7 @@ void ScreenClipWidget::paintEvent(QPaintEvent* event)
         { tr("Confirm"),     QColor(0, 120, 215, canConfirm ? 235 : 110), canConfirm },
         { tr("Memo (keep)"), QColor(46, 125, 50, canConfirm ? 235 : 110), canConfirm },
         { tr("Memo (cut)"),  QColor(179, 89, 0, canConfirm ? 235 : 110),  canConfirm },
+        { tr("发送给 AI"),   QColor(14, 150, 143, canConfirm ? 235 : 110), canConfirm },
     };
 
     for (int i = 0; i < ButtonCount; ++i) {
@@ -117,11 +118,13 @@ QRect ScreenClipWidget::actionButtonRect(int index) const
 {
     // Four buttons share the available width; narrow windows (phones) shrink
     // them rather than letting the row run off the overlay.
-    const int gap = 12;
+    // Five actions now share the row; a phone-width overlay shrinks the
+    // buttons further instead of letting them run off the edge.
+    const int gap = 8;
     const int margin = 20;
     const int btnH = 46;
     const int available = qMax(240, width() - margin * 2 - gap * (ButtonCount - 1));
-    const int btnW = qBound(64, available / ButtonCount, 150);
+    const int btnW = qBound(52, available / ButtonCount, 150);
     const int totalW = btnW * ButtonCount + gap * (ButtonCount - 1);
     const int left = (width() - totalW) / 2;
     const int top = height() - btnH - 28;
@@ -149,6 +152,7 @@ void ScreenClipWidget::mousePressEvent(QMouseEvent* event)
             case ConfirmButton:  m_action = Action::InsertOnly; break;
             case MemoKeepButton: m_action = Action::MemoKeep;   break;
             case MemoCutButton:  m_action = Action::MemoCut;     break;
+            case AiButton:       m_action = Action::AiAsk;       break;
             default: break;
             }
             accept();

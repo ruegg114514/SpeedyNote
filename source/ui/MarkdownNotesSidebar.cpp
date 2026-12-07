@@ -1,6 +1,7 @@
 #include "MarkdownNotesSidebar.h"
 
 #include "MemoGalleryWidget.h"
+#include "ai/AiChatPanel.h"
 #include "sidebars/NotesTreePanel.h"
 
 #include <QApplication>
@@ -94,6 +95,14 @@ void MarkdownNotesSidebar::setupUi()
     mainLayout->addWidget(emptyLabel);
     mainLayout->addWidget(memoGallery, 1);
 
+    // AI chat (third page). It shares the sidebar with memos/notes and is
+    // hidden until the user picks the AI tab or sends a capture to it.
+    aiPanelWidget = new AiChatPanel(this);
+    connect(aiPanelWidget, &AiChatPanel::screenshotRequested, this,
+            [this]() { emit aiScreenshotRequested(); });
+    mainLayout->addWidget(aiPanelWidget, 1);
+    aiPanelWidget->hide();
+
     // Start on the memo page. The markdown notes tree is one tab away; its
     // outline/search state is rebuilt when the tab is selected.
     setMemoMode(true);
@@ -115,6 +124,13 @@ void MarkdownNotesSidebar::setupMemoModeSwitch()
     memoModeButton->setCursor(Qt::PointingHandCursor);
     memoModeButton->setToolTip(tr("Memos: screenshots and handwriting kept aside"));
 
+    aiModeButton = new QPushButton(tr("AI"), modeSwitch);
+    aiModeButton->setObjectName("SidebarModeButton");
+    aiModeButton->setCheckable(true);
+    aiModeButton->setMinimumHeight(32);
+    aiModeButton->setCursor(Qt::PointingHandCursor);
+    aiModeButton->setToolTip(tr("AI: ask about a capture or the current page"));
+
     notesModeButton = new QPushButton(tr("Notes"), modeSwitch);
     notesModeButton->setObjectName("SidebarModeButton");
     notesModeButton->setCheckable(true);
@@ -126,15 +142,19 @@ void MarkdownNotesSidebar::setupMemoModeSwitch()
     modeButtonGroup->setExclusive(true);
     modeButtonGroup->addButton(memoModeButton, 0);
     modeButtonGroup->addButton(notesModeButton, 1);
+    modeButtonGroup->addButton(aiModeButton, 2);
 
     row->addWidget(memoModeButton);
     row->addWidget(notesModeButton);
+    row->addWidget(aiModeButton);
     row->addStretch(1);
 
     connect(memoModeButton, &QPushButton::clicked,
             this, [this]() { setMemoMode(true); });
     connect(notesModeButton, &QPushButton::clicked,
             this, [this]() { setMemoMode(false); });
+    connect(aiModeButton, &QPushButton::clicked,
+            this, [this]() { setAiMode(); });
 
     applyModeSwitchStyle();
 }
@@ -301,6 +321,7 @@ void MarkdownNotesSidebar::setDarkMode(bool darkMode)
     isDarkMode = darkMode;
     applyStyle();
     if (memoGallery) memoGallery->setDarkMode(darkMode);
+    if (aiPanelWidget) aiPanelWidget->setDarkMode(darkMode);
 }
 
 // ============================================================================
@@ -311,6 +332,9 @@ void MarkdownNotesSidebar::setDocument(Document* document)
 {
     if (memoGallery) {
         memoGallery->setDocument(document);
+    }
+    if (aiPanelWidget) {
+        aiPanelWidget->setDocument(document);
     }
 }
 
@@ -324,6 +348,13 @@ void MarkdownNotesSidebar::refreshMemos()
 void MarkdownNotesSidebar::setMemoMode(bool memoMode)
 {
     m_memoMode = memoMode;
+    m_aiMode = false;
+
+    if (aiModeButton) {
+        const QSignalBlocker blockAi(aiModeButton);
+        aiModeButton->setChecked(false);
+    }
+    if (aiPanelWidget) aiPanelWidget->hide();
 
     if (memoModeButton && notesModeButton) {
         // The buttons are an exclusive group; syncing them from code must not
@@ -350,6 +381,35 @@ void MarkdownNotesSidebar::setMemoMode(bool memoMode)
         showSearchResultsView();
     } else {
         showOutlineView();
+    }
+}
+
+void MarkdownNotesSidebar::setAiMode()
+{
+    m_aiMode = true;
+    m_memoMode = false;
+
+    if (memoModeButton) {
+        const QSignalBlocker blockMemo(memoModeButton);
+        memoModeButton->setChecked(false);
+    }
+    if (notesModeButton) {
+        const QSignalBlocker blockNotes(notesModeButton);
+        notesModeButton->setChecked(false);
+    }
+    if (aiModeButton) {
+        const QSignalBlocker blockAi(aiModeButton);
+        aiModeButton->setChecked(true);
+    }
+
+    if (searchContainer) searchContainer->hide();
+    if (memoGallery) memoGallery->hide();
+    if (notesTreePanel) notesTreePanel->hide();
+    if (scrollArea) scrollArea->hide();
+    if (emptyLabel) emptyLabel->hide();
+    if (aiPanelWidget) {
+        aiPanelWidget->show();
+        aiPanelWidget->raise();
     }
 }
 

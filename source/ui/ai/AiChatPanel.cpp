@@ -1,0 +1,994 @@
+#include "AiChatPanel.h"
+
+#include "ai/AiClient.h"
+#include "ai/AiSettings.h"
+#include "ai/AiStore.h"
+#include "core/Document.h"
+#include "core/MarkdownNote.h"
+#include "text/MarkdownMath.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QCursor>
+#include <QDateTime>
+#include <QDialog>
+#include <QDir>
+#include <QFileInfo>
+#include <QFontMetrics>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QHash>
+#include <QInputDialog>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLayoutItem>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPalette>
+#include <QMessageBox>
+#include <QPixmap>
+#include <QPushButton>
+#include <QResizeEvent>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSizePolicy>
+#include <QStyle>
+#include <QTextBrowser>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTextEdit>
+#include <QTimer>
+#include <QtMath>
+#include <QUuid>
+#include <QVBoxLayout>
+
+#include <functional>
+
+// ============================================================================
+// AiMessageBubble - one transcript row
+// ============================================================================
+// A plain QFrame (no Q_OBJECT): children are wired with lambdas by the panel,
+// which keeps the class out of moc and makes the bubble cheap to rebuild when
+// the conversation is re-rendered.
+// ============================================================================
+class AiMessageBubble : public QFrame {
+public:
+    AiMessageBubble(bool isUser, bool darkMode, QWidget* parent = nullptr)
+        : QFrame(parent), m_isUser(isUser) {
+        setObjectName(QStringLiteral("AiBubble"));
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+
+        auto* root = new QVBoxLayout(this);
+        root->setContentsMargins(10, 8, 10, 8);
+        root->setSpacing(6);
+
+        m_header = new QLabel(this);
+        m_header->setObjectName(QStringLiteral("AiBubbleHeader"));
+        root->addWidget(m_header);
+
+        m_imagesHost = new QWidget(this);
+        m_imagesLayout = new QHBoxLayout(m_imagesHost);
+        m_imagesLayout->setContentsMargins(0, 0, 0, 0);
+        m_imagesLayout->setSpacing(6);
+        m_imagesHost->hide();
+        root->addWidget(m_imagesHost);
+
+        m_body = new QTextBrowser(this);
+        m_body->setObjectName(QStringLiteral("AiBubbleBody"));
+        m_body->setFrameShape(QFrame::NoFrame);
+        m_body->setOpenExternalLinks(true);
+        m_body->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_body->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        root->addWidget(m_body);
+
+        m_footer = new QWidget(this);
+        m_footerLayout = new QHBoxLayout(m_footer);
+        m_footerLayout->setContentsMargins(0, 0, 0, 0);
+        m_footerLayout->setSpacing(6);
+        m_footerLayout->addStretch(1);
+        m_footer->hide();
+        root->addWidget(m_footer);
+    }
+
+    void applyTheme(bool darkMode) {
+        m_darkMode = darkMode;
+        const QString bubble = m_isUser
+            ? (darkMode ? QStringLiteral("#243b3a") : QStringLiteral("#eef6f6"))
+            : (darkMode ? QStringLiteral("#2b3136") : QStringLiteral("#ffffff"));
+        const QString border = m_isUser
+            ? (darkMode ? QStringLiteral("#31514f") : QStringLiteral("#d5e9e7"))
+            : (darkMode ? QStringLiteral("#3a4248") : QStringLiteral("#e5e7eb"));
+        setStyleSheet(QStringLiteral(
+            "QFrame#AiBubble { background: %1; border: 1px solid %2; border-radius: 10px; }"
+            "QTextBrowser#AiBubbleBody { background: transparent; border: none; }"
+            "QPushButton { border: none; background: transparent; color: %3; font-size: 11px; }"
+            "QPushButton:hover { color: %4; }")
+            .arg(bubble, border,
+                 darkMode ? QStringLiteral("#8fb7b3") : QStringLiteral("#5b8d88"),
+                 darkMode ? QStringLiteral("#c9e7e4") : QStringLiteral("#0e7f7a")));
+
+        QPalette palette = m_body->palette();
+        const QColor text = darkMode ? QColor(QStringLiteral("#e6e6e6"))
+                                     : QColor(QStringLiteral("#1d2939"));
+        palette.setColor(QPalette::Text, text);
+        palette.setColor(QPalette::WindowText, text);
+        m_body->setPalette(palette);
+    }
+
+    void setRole(const QString& role, const QString& time) {
+        m_header->setText(time.isEmpty()
+                              ? role
+                              : QStringLiteral("%1 · %2").arg(role, time));
+    }
+
+    void setStreaming(bool streaming) {
+        m_streaming = streaming;
+        if (streaming) {
+            m_header->setText(QStringLiteral("AI · %1").arg(tr("正在回答…")));
+        }
+    }
+
+    void setMarkdown(const QString& markdown, const QColor& textColor, int fontPx) {
+        QFont font = m_body->font();
+        font.setPixelSize(fontPx);
+        m_body->setFont(font);
+        m_body->document()->setDefaultFont(font);
+
+        MarkdownMath::Options options;
+        options.fontPx = fontPx;
+        options.color = textColor;
+        options.dpr = devicePixelRatioF();
+        MarkdownMath::renderIntoDocument(m_body->document(), markdown, options);
+        adjustBodyHeight();
+    }
+
+    void setPlainError(const QString& text) {
+        m_body->setPlainText(text);
+        adjustBodyHeight();
+    }
+
+    void addImage(const QString& path, std::function<void()> onClick) {
+        const QPixmap pixmap(path);
+        if (pixmap.isNull()) return;
+
+        auto* label = new QLabel(m_imagesHost);
+        label->setCursor(Qt::PointingHandCursor);
+        label->setPixmap(pixmap.scaled(m_isUser ? QSize(180, 130) : QSize(120, 90),
+                                       Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        label->setStyleSheet(QStringLiteral("border: 1px solid #c8d3d3; border-radius: 6px;"));
+        label->setToolTip(tr("点击查看原图"));
+        // QLabel has no clicked() signal; a small event filter-free approach:
+        // the panel installs the handler through a mouse event filter on this
+        // label, which is simpler than a dedicated widget class.
+        label->installEventFilter(this);
+        m_imageClicks.insert(label, onClick);
+        m_imagesLayout->addWidget(label);
+        m_imagesHost->show();
+    }
+
+    void addFooterButton(const QString& text, std::function<void()> onClick) {
+        auto* button = new QPushButton(text, m_footer);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setFlat(true);
+        QObject::connect(button, &QPushButton::clicked, this,
+                         [onClick]() { if (onClick) onClick(); });
+        m_footerLayout->addWidget(button);
+        m_footer->show();
+    }
+
+    void resetFooter() {
+        while (QLayoutItem* item = m_footerLayout->takeAt(0)) {
+            if (item->widget()) item->widget()->deleteLater();
+            delete item;
+        }
+        m_footerLayout->addStretch(1);
+        m_footer->hide();
+    }
+
+    void adjustBodyHeight() {
+        const int width = m_body->viewport()->width();
+        if (width > 0) m_body->document()->setTextWidth(width);
+        const int height = qCeil(m_body->document()->size().height()) + 4;
+        m_body->setFixedHeight(qMax(24, height));
+    }
+
+    bool isUser() const { return m_isUser; }
+    QTextBrowser* body() const { return m_body; }
+    bool isStreaming() const { return m_streaming; }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::MouseButtonRelease) {
+            const auto it = m_imageClicks.constFind(watched);
+            if (it != m_imageClicks.constEnd() && it.value()) {
+                it.value()();
+                return true;
+            }
+        }
+        return QFrame::eventFilter(watched, event);
+    }
+
+private:
+    bool m_isUser = false;
+    bool m_darkMode = false;
+    bool m_streaming = false;
+    QLabel* m_header = nullptr;
+    QWidget* m_imagesHost = nullptr;
+    QHBoxLayout* m_imagesLayout = nullptr;
+    QTextBrowser* m_body = nullptr;
+    QWidget* m_footer = nullptr;
+    QHBoxLayout* m_footerLayout = nullptr;
+    QHash<QObject*, std::function<void()>> m_imageClicks;
+};
+
+// ============================================================================
+// AiChatPanel
+// ============================================================================
+
+namespace {
+constexpr int kBodyFontPx = 13;
+constexpr int kComposerHeight = 64;
+
+QString clockText(qint64 ms) {
+    if (ms <= 0) return QString();
+    return QDateTime::fromMSecsSinceEpoch(ms).toString(QStringLiteral("HH:mm"));
+}
+
+QString firstLineOf(const QString& text) {
+    for (const QString& line : text.split(QLatin1Char('\n'))) {
+        const QString trimmed = line.trimmed();
+        if (!trimmed.isEmpty()) return trimmed;
+    }
+    return QString();
+}
+}  // namespace
+
+AiChatPanel::AiChatPanel(QWidget* parent)
+    : QWidget(parent) {
+    m_client = new AiClient(this);
+    connect(m_client, &AiClient::chunkReceived, this, &AiChatPanel::onChunkReceived);
+    connect(m_client, &AiClient::finished, this, &AiChatPanel::onRequestFinished);
+    connect(m_client, &AiClient::failed, this, &AiChatPanel::onRequestFailed);
+
+    m_streamTimer = new QTimer(this);
+    m_streamTimer->setInterval(80);
+    connect(m_streamTimer, &QTimer::timeout, this, [this]() {
+        if (!m_streamingBubble) return;
+        const QColor color = m_darkMode ? QColor(QStringLiteral("#e6e6e6"))
+                                        : QColor(QStringLiteral("#1d2939"));
+        m_streamingBubble->setMarkdown(m_streamText, color, kBodyFontPx);
+        scrollToBottom();
+    });
+
+    setupUi();
+    applyStyle();
+}
+
+AiChatPanel::~AiChatPanel() = default;
+
+// ============================================================================
+// UI
+// ============================================================================
+
+void AiChatPanel::setupUi() {
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+
+    // ---- header: conversation switcher + new ----
+    auto* header = new QWidget(this);
+    auto* headerLayout = new QHBoxLayout(header);
+    headerLayout->setContentsMargins(10, 2, 10, 8);
+    headerLayout->setSpacing(6);
+
+    m_convButton = new QPushButton(header);
+    m_convButton->setObjectName(QStringLiteral("AiConvButton"));
+    m_convButton->setToolTip(tr("切换会话（按文档分组）"));
+    m_convButton->setMinimumHeight(32);
+
+    m_newButton = new QPushButton(QStringLiteral("+"), header);
+    m_newButton->setObjectName(QStringLiteral("AiNewButton"));
+    m_newButton->setFixedSize(32, 32);
+    m_newButton->setToolTip(tr("新建会话"));
+
+    headerLayout->addWidget(m_convButton, 1);
+    headerLayout->addWidget(m_newButton);
+    root->addWidget(header);
+
+    // ---- conversation popup ----
+    m_convPopup = new QFrame(this);
+    m_convPopup->setObjectName(QStringLiteral("AiConvPopup"));
+    m_convPopup->hide();
+    auto* popupLayout = new QVBoxLayout(m_convPopup);
+    popupLayout->setContentsMargins(8, 8, 8, 8);
+    popupLayout->setSpacing(6);
+
+    m_convSearch = new QLineEdit(m_convPopup);
+    m_convSearch->setObjectName(QStringLiteral("AiConvSearch"));
+    m_convSearch->setPlaceholderText(tr("搜索会话…"));
+    popupLayout->addWidget(m_convSearch);
+
+    auto* listScroll = new QScrollArea(m_convPopup);
+    listScroll->setWidgetResizable(true);
+    listScroll->setFrameShape(QFrame::NoFrame);
+    m_convListHost = new QWidget(listScroll);
+    m_convListLayout = new QVBoxLayout(m_convListHost);
+    m_convListLayout->setContentsMargins(0, 0, 0, 0);
+    m_convListLayout->setSpacing(2);
+    m_convListLayout->addStretch(1);
+    listScroll->setWidget(m_convListHost);
+    popupLayout->addWidget(listScroll, 1);
+
+    // ---- transcript ----
+    m_msgScroll = new QScrollArea(this);
+    m_msgScroll->setWidgetResizable(true);
+    m_msgScroll->setFrameShape(QFrame::NoFrame);
+    m_msgScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_msgHost = new QWidget(m_msgScroll);
+    m_msgLayout = new QVBoxLayout(m_msgHost);
+    m_msgLayout->setContentsMargins(10, 2, 10, 8);
+    m_msgLayout->setSpacing(10);
+    m_msgLayout->addStretch(1);
+    m_msgScroll->setWidget(m_msgHost);
+    root->addWidget(m_msgScroll, 1);
+
+    // ---- composer ----
+    auto* composer = new QWidget(this);
+    auto* composerLayout = new QVBoxLayout(composer);
+    composerLayout->setContentsMargins(10, 6, 10, 8);
+    composerLayout->setSpacing(6);
+
+    m_input = new QTextEdit(composer);
+    m_input->setObjectName(QStringLiteral("AiInput"));
+    m_input->setPlaceholderText(tr("问点什么，或先截图…"));
+    m_input->setAcceptRichText(false);
+    m_input->setFixedHeight(kComposerHeight);
+    m_input->installEventFilter(this);
+    composerLayout->addWidget(m_input);
+
+    auto* actions = new QHBoxLayout();
+    actions->setContentsMargins(0, 0, 0, 0);
+    actions->setSpacing(6);
+
+    m_shotButton = new QPushButton(composer);
+    m_shotButton->setObjectName(QStringLiteral("AiIconButton"));
+    m_shotButton->setFixedSize(34, 34);
+    m_shotButton->setToolTip(tr("截图并直接发送给 AI"));
+    m_shotButton->setText(QStringLiteral("⌾"));
+
+    m_sendButton = new QPushButton(tr("发送"), composer);
+    m_sendButton->setObjectName(QStringLiteral("AiSendButton"));
+    m_sendButton->setFixedHeight(34);
+
+    actions->addWidget(m_shotButton);
+    actions->addStretch(1);
+    actions->addWidget(m_sendButton);
+    composerLayout->addLayout(actions);
+
+    m_statusLabel = new QLabel(composer);
+    m_statusLabel->setObjectName(QStringLiteral("AiStatus"));
+    composerLayout->addWidget(m_statusLabel);
+
+    root->addWidget(composer);
+
+    // ---- wiring ----
+    connect(m_convButton, &QPushButton::clicked, this, &AiChatPanel::onConversationButtonClicked);
+    connect(m_newButton, &QPushButton::clicked, this, &AiChatPanel::onNewConversationClicked);
+    connect(m_sendButton, &QPushButton::clicked, this, &AiChatPanel::onSendClicked);
+    connect(m_shotButton, &QPushButton::clicked, this, [this]() { emit screenshotRequested(); });
+    connect(m_input, &QTextEdit::textChanged, this, &AiChatPanel::updateSendButton);
+    connect(m_convSearch, &QLineEdit::textChanged, this,
+            [this](const QString& text) { refreshConversationList(text); });
+
+    updateSendButton();
+    setStatus(tr("未配置模型 · 设置 → AI 里填写接口、模型和 Key"));
+}
+
+void AiChatPanel::applyStyle() {
+    const QString bg = m_darkMode ? QStringLiteral("#2a2f33") : QStringLiteral("#ffffff");
+    const QString text = m_darkMode ? QStringLiteral("#e6e6e6") : QStringLiteral("#374151");
+    const QString border = m_darkMode ? QStringLiteral("#3a4248") : QStringLiteral("#e5e7eb");
+    const QString inputBg = m_darkMode ? QStringLiteral("#22272b") : QStringLiteral("#ffffff");
+    const QString muted = m_darkMode ? QStringLiteral("#9aa3a3") : QStringLiteral("#98a2a2");
+
+    setStyleSheet(QStringLiteral(
+        "QPushButton#AiConvButton { text-align: left; padding: 0 10px;"
+        "  border: 1px solid %2; border-radius: 9px; background: %1; color: %3; font-size: 12.5px; }"
+        "QPushButton#AiConvButton:hover { background: %4; }"
+        "QPushButton#AiNewButton { border: 1px solid %2; border-radius: 9px; background: %1;"
+        "  color: %3; font-size: 16px; }"
+        "QPushButton#AiNewButton:hover { background: %4; }"
+        "QFrame#AiConvPopup { background: %1; border: 1px solid %2; border-radius: 12px; }"
+        "QLineEdit#AiConvSearch { border: 1px solid %2; border-radius: 8px; padding: 4px 8px;"
+        "  font-size: 12px; color: %3; background: %4; }"
+        "QTextEdit#AiInput { border: 1px solid %2; border-radius: 10px; padding: 6px 8px;"
+        "  background: %5; color: %3; font-size: 13px; }"
+        "QTextEdit#AiInput:focus { border-color: #12b3ad; }"
+        "QPushButton#AiIconButton { border: 1px solid %2; border-radius: 10px; background: %1;"
+        "  color: %3; font-size: 16px; }"
+        "QPushButton#AiIconButton:hover { background: %4; }"
+        "QPushButton#AiSendButton { background: #12b3ad; color: #ffffff; border: none;"
+        "  border-radius: 9px; padding: 0 14px; font-weight: 600; }"
+        "QPushButton#AiSendButton:hover { background: #0e968f; }"
+        "QPushButton#AiSendButton:disabled { background: #c3cccc; }"
+        "QPushButton#AiSendButton[busy=\"true\"] { background: #e05b5b; }"
+        "QLabel#AiStatus { color: %6; font-size: 10.5px; }")
+        .arg(bg, border, text,
+             m_darkMode ? QStringLiteral("#343a3f") : QStringLiteral("#f2f5f5"),
+             inputBg, muted));
+}
+
+void AiChatPanel::setDarkMode(bool darkMode) {
+    if (m_darkMode == darkMode) return;
+    m_darkMode = darkMode;
+    applyStyle();
+    renderMessages();
+}
+
+void AiChatPanel::focusInput() {
+    if (m_input) {
+        m_input->setFocus();
+        m_input->moveCursor(QTextCursor::End);
+    }
+}
+
+bool AiChatPanel::isBusy() const {
+    return m_streaming || (m_client && m_client->isBusy());
+}
+
+QWidget* AiChatPanel::bubbleHost() const {
+    return m_msgHost;
+}
+
+// ============================================================================
+// Document / conversation lifecycle
+// ============================================================================
+
+QString AiChatPanel::currentDocKey() const {
+    if (!m_document) return QStringLiteral("__none__");
+    const QString bundle = m_document->bundlePath();
+    if (!bundle.isEmpty()) return bundle;
+    return QStringLiteral("session:") + QString::number(quintptr(m_document), 16);
+}
+
+QString AiChatPanel::currentDocName() const {
+    if (!m_document) return tr("未打开的文档");
+    const QString bundle = m_document->bundlePath();
+    if (!bundle.isEmpty()) return QFileInfo(bundle).baseName();
+    return tr("未保存的笔记");
+}
+
+void AiChatPanel::setDocument(Document* document) {
+    if (m_document == document) return;
+
+    saveCurrentConversation();
+    m_document = document;
+    m_conversation = AiConversation();
+
+    reloadConversationIndex();
+    if (!m_index.isEmpty()) {
+        switchConversation(m_index.first().id);
+    } else {
+        ensureConversationForDocument();
+        refreshConversationTitle();
+        renderMessages();
+    }
+}
+
+void AiChatPanel::reloadConversationIndex() {
+    m_index.clear();
+    const QString docKey = currentDocKey();
+    for (const AiConversation& conversation : AiStore::instance().loadIndex()) {
+        if (conversation.docKey == docKey) m_index.append(conversation);
+    }
+}
+
+void AiChatPanel::ensureConversationForDocument() {
+    if (m_conversation.isValid() && m_conversation.docKey == currentDocKey()) return;
+
+    AiConversation conversation;
+    conversation.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    conversation.docKey = currentDocKey();
+    conversation.docName = currentDocName();
+    conversation.title = tr("新会话");
+    conversation.created = conversation.updated = QDateTime::currentMSecsSinceEpoch();
+    m_conversation = conversation;
+
+    AiStore::instance().save(m_conversation);
+    reloadConversationIndex();
+}
+
+void AiChatPanel::saveCurrentConversation() {
+    if (!m_conversation.isValid()) return;
+    m_conversation.updated = QDateTime::currentMSecsSinceEpoch();
+    AiStore::instance().save(m_conversation);
+    reloadConversationIndex();
+}
+
+void AiChatPanel::switchConversation(const QString& id) {
+    if (id == m_conversation.id) {
+        m_convPopup->hide();
+        return;
+    }
+    saveCurrentConversation();
+    const AiConversation conversation = AiStore::instance().load(id);
+    if (!conversation.isValid()) return;
+    m_conversation = conversation;
+    m_convPopup->hide();
+    refreshConversationTitle();
+    renderMessages();
+}
+
+void AiChatPanel::startNewConversation() {
+    saveCurrentConversation();
+    AiConversation conversation;
+    conversation.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    conversation.docKey = currentDocKey();
+    conversation.docName = currentDocName();
+    conversation.title = tr("新会话");
+    conversation.created = conversation.updated = QDateTime::currentMSecsSinceEpoch();
+    m_conversation = conversation;
+    AiStore::instance().save(m_conversation);
+    reloadConversationIndex();
+    refreshConversationTitle();
+    renderMessages();
+    focusInput();
+}
+
+void AiChatPanel::refreshConversationTitle() {
+    if (!m_convButton) return;
+    const QString title = m_conversation.title.isEmpty() ? tr("新会话") : m_conversation.title;
+    m_convButton->setText(QStringLiteral("%1  ▾").arg(title));
+}
+
+void AiChatPanel::refreshConversationList(const QString& filter) {
+    if (!m_convListLayout) return;
+
+    while (QLayoutItem* item = m_convListLayout->takeAt(0)) {
+        if (QWidget* widget = item->widget()) widget->deleteLater();
+        delete item;
+    }
+
+    const QString needle = filter.trimmed().toLower();
+    const QVector<AiConversation> all = AiStore::instance().loadIndex();
+
+    auto addGroupLabel = [this](const QString& text) {
+        auto* label = new QLabel(text, m_convListHost);
+        label->setStyleSheet(QStringLiteral(
+            "color: #9aa3a3; font-size: 10px; padding: 6px 6px 2px 6px;"));
+        m_convListLayout->addWidget(label);
+    };
+
+    auto addConversationButton = [this](const AiConversation& conversation, bool current) {
+        auto* button = new QPushButton(m_convListHost);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setText(QStringLiteral("%1   ·   %2")
+                            .arg(conversation.title.isEmpty() ? tr("新会话") : conversation.title,
+                                 clockText(conversation.updated)));
+        button->setStyleSheet(QStringLiteral(
+            "QPushButton { text-align: left; padding: 6px 8px; border: none; border-radius: 7px;"
+            "  background: %1; color: %2; font-size: 12px; }"
+            "QPushButton:hover { background: %3; }")
+            .arg(current ? QStringLiteral("#e7f5f4") : QStringLiteral("transparent"),
+                 m_darkMode ? QStringLiteral("#e6e6e6") : QStringLiteral("#374151"),
+                 m_darkMode ? QStringLiteral("#343a3f") : QStringLiteral("#f2f5f5")));
+        button->setContextMenuPolicy(Qt::CustomContextMenu);
+        const QString id = conversation.id;
+        connect(button, &QPushButton::clicked, this, [this, id]() { switchConversation(id); });
+        connect(button, &QWidget::customContextMenuRequested, this,
+                [this, id, button](const QPoint&) {
+                    QMenu menu(this);
+                    QAction* rename = menu.addAction(tr("重命名"));
+                    QAction* remove = menu.addAction(tr("删除会话"));
+                    QAction* chosen = menu.exec(QCursor::pos());
+                    if (chosen == rename) {
+                        const AiConversation conversation = AiStore::instance().load(id);
+                        bool ok = false;
+                        const QString text = QInputDialog::getText(
+                            this, tr("重命名会话"), tr("标题:"), QLineEdit::Normal,
+                            conversation.title, &ok);
+                        if (ok && !text.trimmed().isEmpty()) {
+                            AiConversation copy = conversation;
+                            copy.title = text.trimmed();
+                            copy.updated = QDateTime::currentMSecsSinceEpoch();
+                            AiStore::instance().save(copy);
+                            if (m_conversation.id == id) m_conversation.title = copy.title;
+                            refreshConversationTitle();
+                            refreshConversationList(m_convSearch->text());
+                        }
+                    } else if (chosen == remove) {
+                        if (QMessageBox::question(this, tr("删除会话"),
+                                                  tr("删除这条会话及其截图？"))
+                            == QMessageBox::Yes) {
+                            AiStore::instance().remove(id);
+                            if (m_conversation.id == id) {
+                                m_conversation = AiConversation();
+                                reloadConversationIndex();
+                                if (!m_index.isEmpty()) switchConversation(m_index.first().id);
+                                else {
+                                    ensureConversationForDocument();
+                                    refreshConversationTitle();
+                                    renderMessages();
+                                }
+                            } else {
+                                reloadConversationIndex();
+                            }
+                            refreshConversationList(m_convSearch->text());
+                        }
+                    }
+                    Q_UNUSED(button);
+                });
+        m_convListLayout->addWidget(button);
+    };
+
+    int shown = 0;
+    const QString docKey = currentDocKey();
+    addGroupLabel(tr("当前文档 · %1").arg(currentDocName()));
+    for (const AiConversation& conversation : all) {
+        if (conversation.docKey != docKey) continue;
+        if (!needle.isEmpty()
+            && !conversation.title.toLower().contains(needle)) continue;
+        addConversationButton(conversation, conversation.id == m_conversation.id);
+        ++shown;
+    }
+    if (shown == 0) {
+        auto* empty = new QLabel(tr("这个文档还没有会话"), m_convListHost);
+        empty->setStyleSheet(QStringLiteral("color: #9aa3a3; font-size: 12px; padding: 10px;"));
+        m_convListLayout->addWidget(empty);
+    }
+
+    int otherShown = 0;
+    for (const AiConversation& conversation : all) {
+        if (conversation.docKey == docKey) continue;
+        if (!needle.isEmpty()
+            && !conversation.title.toLower().contains(needle)) continue;
+        if (otherShown == 0) addGroupLabel(tr("其他文档（打开后可用）"));
+        auto* label = new QLabel(QStringLiteral("%1 · %2")
+                                     .arg(conversation.title,
+                                          conversation.docName.isEmpty()
+                                              ? tr("其他文档") : conversation.docName),
+                                 m_convListHost);
+        label->setStyleSheet(QStringLiteral("color: #8a9595; font-size: 11px; padding: 4px 8px;"));
+        label->setToolTip(tr("会话属于另一个文档，打开该文档后即可继续"));
+        m_convListLayout->addWidget(label);
+        ++otherShown;
+    }
+
+    m_convListLayout->addStretch(1);
+}
+
+// ============================================================================
+// Transcript
+// ============================================================================
+
+void AiChatPanel::showEmptyState() {
+    while (QLayoutItem* item = m_msgLayout->takeAt(0)) {
+        if (QWidget* widget = item->widget()) widget->deleteLater();
+        delete item;
+    }
+    auto* empty = new QLabel(tr("向 AI 提问吧\n点 ⌾ 截图会直接发送"), m_msgHost);
+    empty->setAlignment(Qt::AlignCenter);
+    empty->setStyleSheet(QStringLiteral("color: #9aa3a3; font-size: 12px; line-height: 1.8;"));
+    m_msgLayout->addStretch(1);
+    m_msgLayout->addWidget(empty);
+    m_msgLayout->addStretch(1);
+}
+
+void AiChatPanel::renderMessages() {
+    while (QLayoutItem* item = m_msgLayout->takeAt(0)) {
+        if (QWidget* widget = item->widget()) widget->deleteLater();
+        delete item;
+    }
+    m_streamingBubble = nullptr;
+
+    if (m_conversation.messages.isEmpty()) {
+        showEmptyState();
+        return;
+    }
+
+    m_msgLayout->addStretch(1);
+    for (const AiMessage& message : m_conversation.messages) {
+        appendMessageBubble(message, false);
+    }
+    scrollToBottom();
+}
+
+void AiChatPanel::appendMessageBubble(const AiMessage& message, bool streamingTail) {
+    auto* bubble = new AiMessageBubble(message.isUser(), m_darkMode, m_msgHost);
+    bubble->applyTheme(m_darkMode);
+    bubble->setRole(message.isUser() ? tr("你") : QStringLiteral("AI"),
+                    clockText(message.time));
+
+    const QColor textColor = m_darkMode ? QColor(QStringLiteral("#e6e6e6"))
+                                        : QColor(QStringLiteral("#1d2939"));
+
+    if (message.isUser()) {
+        if (!message.text.isEmpty()) bubble->setMarkdown(message.text, textColor, kBodyFontPx);
+        for (const QString& name : message.images) {
+            const QString path = AiStore::instance().imagePath(m_conversation.id, name);
+            bubble->addImage(path, [this, path]() { showImageViewer(path); });
+        }
+    } else if (message.failed) {
+        bubble->setPlainError(message.text);
+        bubble->addFooterButton(tr("重试"), [this]() { startRequest(); });
+    } else {
+        bubble->setMarkdown(message.text, textColor, kBodyFontPx);
+        bubble->addFooterButton(tr("复制"), [message]() {
+            QApplication::clipboard()->setText(message.text);
+        });
+        bubble->addFooterButton(tr("存为笔记"), [this, message]() {
+            storeAsNote(message.text);
+        });
+    }
+    if (streamingTail) bubble->setStreaming(true);
+
+    m_msgLayout->insertWidget(m_msgLayout->count() - 1, bubble);
+}
+
+AiMessageBubble* AiChatPanel::appendStreamingBubble() {
+    auto* bubble = new AiMessageBubble(false, m_darkMode, m_msgHost);
+    bubble->applyTheme(m_darkMode);
+    bubble->setRole(QStringLiteral("AI"), clockText(QDateTime::currentMSecsSinceEpoch()));
+    bubble->setStreaming(true);
+    m_msgLayout->insertWidget(m_msgLayout->count() - 1, bubble);
+    m_streamingBubble = bubble;
+    scrollToBottom();
+    return bubble;
+}
+
+void AiChatPanel::updateStreamingBubble(const QString& fullText) {
+    if (!m_streamingBubble) return;
+    const QColor color = m_darkMode ? QColor(QStringLiteral("#e6e6e6"))
+                                    : QColor(QStringLiteral("#1d2939"));
+    m_streamingBubble->setMarkdown(fullText, color, kBodyFontPx);
+    scrollToBottom();
+}
+
+void AiChatPanel::finishStreaming() {
+    m_streamTimer->stop();
+    m_streamingBubble = nullptr;
+    m_streaming = false;
+    setBusyUi(false);
+}
+
+void AiChatPanel::scrollToBottom() {
+    if (!m_msgScroll) return;
+    QScrollBar* bar = m_msgScroll->verticalScrollBar();
+    if (bar) QTimer::singleShot(0, this, [bar]() { bar->setValue(bar->maximum()); });
+}
+
+// ============================================================================
+// Sending
+// ============================================================================
+
+void AiChatPanel::updateSendButton() {
+    const bool busy = isBusy();
+    m_sendButton->setText(busy ? tr("停止") : tr("发送"));
+    m_sendButton->setProperty("busy", busy);
+    m_sendButton->style()->unpolish(m_sendButton);
+    m_sendButton->style()->polish(m_sendButton);
+    const bool hasText = !m_input->toPlainText().trimmed().isEmpty();
+    m_sendButton->setEnabled(busy || hasText);
+}
+
+void AiChatPanel::onSendClicked() {
+    if (isBusy()) {
+        if (m_client) m_client->abort();
+        finishStreaming();
+        return;
+    }
+    sendCurrentText();
+}
+
+void AiChatPanel::sendCurrentText() {
+    const QString text = m_input->toPlainText().trimmed();
+    if (text.isEmpty() || isBusy()) return;
+
+    ensureConversationForDocument();
+
+    AiMessage message;
+    message.role = AiMessage::Role::User;
+    message.text = text;
+    message.time = QDateTime::currentMSecsSinceEpoch();
+    m_conversation.messages.append(message);
+    if (m_conversation.title == tr("新会话")) {
+        m_conversation.title = text.left(16);
+    }
+    m_input->clear();
+
+    saveCurrentConversation();
+    refreshConversationTitle();
+    renderMessages();
+    startRequest();
+}
+
+void AiChatPanel::askScreenshot(const QImage& image, int pageIndex) {
+    Q_UNUSED(pageIndex);
+    if (image.isNull()) return;
+
+    ensureConversationForDocument();
+    const QString name = AiStore::instance().saveImage(m_conversation.id, image);
+    if (name.isEmpty()) {
+        setStatus(tr("截图保存失败，无法发送"));
+        return;
+    }
+
+    AiMessage message;
+    message.role = AiMessage::Role::User;
+    message.images << name;
+    message.time = QDateTime::currentMSecsSinceEpoch();
+    m_conversation.messages.append(message);
+    if (m_conversation.title == tr("新会话") || m_conversation.title.isEmpty()) {
+        m_conversation.title = tr("截图提问 · %1")
+                                   .arg(QDateTime::currentDateTime().toString("HH:mm"));
+    }
+
+    saveCurrentConversation();
+    refreshConversationTitle();
+    renderMessages();
+    startRequest();
+}
+
+void AiChatPanel::startRequest() {
+    if (!aiSettings().isConfigured()) {
+        setStatus(tr("未配置模型：设置 → AI 里填写接口、模型和 Key"));
+        return;
+    }
+    if (m_client->isBusy()) m_client->abort();
+
+    AiMessage placeholder;
+    placeholder.role = AiMessage::Role::Assistant;
+    placeholder.time = QDateTime::currentMSecsSinceEpoch();
+    m_conversation.messages.append(placeholder);
+
+    m_streamText.clear();
+    m_streaming = true;
+    setBusyUi(true);
+    appendStreamingBubble();
+    m_streamTimer->start();
+    m_client->send(m_conversation);
+}
+
+void AiChatPanel::onChunkReceived(const QString& delta) {
+    m_streamText += delta;
+}
+
+void AiChatPanel::onRequestFinished(const QString& fullText) {
+    if (!m_conversation.messages.isEmpty()) {
+        AiMessage& last = m_conversation.messages.last();
+        if (!last.isUser()) {
+            last.text = fullText;
+            last.failed = false;
+        }
+    }
+    finishStreaming();
+    saveCurrentConversation();
+    renderMessages();
+    scrollToBottom();
+}
+
+void AiChatPanel::onRequestFailed(const QString& message) {
+    if (!m_conversation.messages.isEmpty()) {
+        AiMessage& last = m_conversation.messages.last();
+        if (!last.isUser()) {
+            last.text = message;
+            last.failed = true;
+        }
+    }
+    finishStreaming();
+    saveCurrentConversation();
+    renderMessages();
+    scrollToBottom();
+    setStatus(tr("请求失败：%1").arg(message.left(120)));
+}
+
+void AiChatPanel::setBusyUi(bool busy) {
+    m_input->setEnabled(!busy);
+    m_shotButton->setEnabled(!busy);
+    m_newButton->setEnabled(!busy);
+    setStatus(busy ? tr("正在生成…")
+                   : (aiSettings().isConfigured()
+                          ? QStringLiteral("%1 · %2")
+                                .arg(aiSettings().model, aiSettings().baseUrl)
+                          : tr("未配置模型 · 设置 → AI 里填写接口、模型和 Key")));
+    updateSendButton();
+}
+
+void AiChatPanel::setStatus(const QString& text) {
+    if (m_statusLabel) m_statusLabel->setText(text);
+}
+
+// ============================================================================
+// Notes / viewer
+// ============================================================================
+
+void AiChatPanel::storeAsNote(const QString& markdown) {
+    if (markdown.trimmed().isEmpty()) return;
+
+    if (m_document) {
+        const QString dir = m_document->notesPath();
+        if (!dir.isEmpty() && QDir().mkpath(dir)) {
+            MarkdownNote note;
+            note.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            note.title = firstLineOf(markdown).left(40);
+            note.content = markdown;
+            const QString path = dir + QLatin1Char('/') + note.id + QStringLiteral(".md");
+            if (note.saveToFile(path)) {
+                emit noteStored(path);
+                setStatus(tr("已存为 Markdown 笔记"));
+                return;
+            }
+        }
+    }
+
+    QApplication::clipboard()->setText(markdown);
+    setStatus(tr("文档尚未保存，已复制到剪贴板"));
+}
+
+void AiChatPanel::showImageViewer(const QString& path) {
+    if (path.isEmpty()) return;
+    const QPixmap pixmap(path);
+    if (pixmap.isNull()) return;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("截图"));
+    dialog.resize(760, 560);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* label = new QLabel(&dialog);
+    label->setAlignment(Qt::AlignCenter);
+    label->setPixmap(pixmap.scaled(QSize(720, 520), Qt::KeepAspectRatio,
+                                   Qt::SmoothTransformation));
+    layout->addWidget(label);
+    dialog.exec();
+}
+
+// ============================================================================
+// Slots / events
+// ============================================================================
+
+void AiChatPanel::onNewConversationClicked() {
+    if (isBusy()) {
+        setStatus(tr("请先停止当前回答"));
+        return;
+    }
+    startNewConversation();
+}
+
+void AiChatPanel::onConversationButtonClicked() {
+    const bool show = !m_convPopup->isVisible();
+    if (show) {
+        refreshConversationList(m_convSearch->text());
+        m_convPopup->show();
+        m_convPopup->raise();
+    } else {
+        m_convPopup->hide();
+    }
+}
+
+bool AiChatPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == m_input && event->type() == QEvent::KeyPress) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
+            && !(key->modifiers() & Qt::ShiftModifier)) {
+            onSendClicked();
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void AiChatPanel::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    if (m_convPopup) {
+        const int width = qMax(220, this->width() - 20);
+        m_convPopup->setGeometry(10, 44, width, qMin(340, qMax(160, height() - 140)));
+    }
+    // Re-flow the transcript so QTextBrowser heights track the new width.
+    for (int i = 0; i < m_msgLayout->count(); ++i) {
+        if (auto* bubble = dynamic_cast<AiMessageBubble*>(m_msgLayout->itemAt(i)->widget())) {
+            bubble->adjustBodyHeight();
+        }
+    }
+}

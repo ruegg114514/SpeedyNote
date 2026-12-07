@@ -9793,6 +9793,14 @@ void DocumentViewport::captureScreenAndInsert()
                 }
             }
 
+            if (action == ScreenClipWidget::Action::AiAsk) {
+                // Straight to the AI panel: no page insert, no memo. The host
+                // opens the sidebar and fires the request with the default
+                // "explain this capture" prompt.
+                const int aiPage = m_document->isEdgeless() ? -1 : currentPageIndex();
+                emit aiRegionCaptured(region.toImage(), aiPage);
+            }
+
             if (action == ScreenClipWidget::Action::MemoKeep
                 || action == ScreenClipWidget::Action::MemoCut) {
                 // One PNG per confirmation; the gallery renders it and the

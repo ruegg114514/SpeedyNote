@@ -1144,6 +1144,9 @@ set(APP_SOURCES
     source/text/MarkdownNoteEntry.cpp
     source/text/MathRenderer.cpp
     source/text/MarkdownMath.cpp
+    source/ai/AiStore.cpp
+    source/ai/AiClient.cpp
+    source/ui/ai/AiChatPanel.cpp
     source/ui/MarkdownNotesSidebar.cpp
         ${CORE_SOURCES}
     ${OBJECT_SOURCES}
@@ -1257,7 +1260,9 @@ else()
 endif()
 
 # LaTeX math rendering for Markdown notes and text boxes.
-target_link_libraries(speedynote PRIVATE microtex)
+# Plain signature: the platform branches below also use the plain
+# form for speedynote, and CMake forbids mixing the two.
+target_link_libraries(speedynote microtex)
 
 # ============================================================================
 # Version Defines (single source of truth: project(VERSION ...) above)
