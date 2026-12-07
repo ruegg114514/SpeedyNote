@@ -15,8 +15,8 @@ namespace {
 
 // Private-use characters make the placeholder impossible to collide with
 // real note text while still being plain text for Qt's Markdown parser.
-constexpr QChar kTokenOpen(0xE000);
-constexpr QChar kTokenClose(0xE001);
+const QChar kTokenOpen(0xE000);
+const QChar kTokenClose(0xE001);
 
 QString makeToken(int index) {
     return QString(kTokenOpen) + QString::number(index) + QString(kTokenClose);

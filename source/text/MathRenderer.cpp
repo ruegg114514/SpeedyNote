@@ -9,6 +9,10 @@
 #include <algorithm>
 #include <cmath>
 
+// MicroTeX's Qt platform layer is guarded by BUILD_QT; the vendored
+// library target defines it privately, so this translation unit (which
+// drives Graphics2D_qt directly) has to define it too.
+#define BUILD_QT 1
 #include "latex.h"
 #include "platform/qt/graphic_qt.h"
 
