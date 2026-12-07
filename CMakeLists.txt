@@ -1097,34 +1097,53 @@ if(NOT ANDROID AND NOT IOS AND ENABLE_DEBUG_OUTPUT)
 endif()
 
 # ============================================================================
-# MicroTeX - LaTeX math rendering (thirdparty/microtex, MIT)
+# JKQTMathText - LaTeX math rendering (thirdparty/jkqtmathtext, LGPL 2.1)
 # ============================================================================
-# Vendored as source (same approach as thirdparty/miniz): no pkg-config, no
-# system tinyxml2, identical build on every target. Only the Qt platform layer
-# is vendored; the cairo / GDI / skia back ends are not.
-file(GLOB_RECURSE MICROTEX_SOURCES "${CMAKE_SOURCE_DIR}/thirdparty/microtex/src/*.cpp")
-add_library(microtex STATIC
-    ${MICROTEX_SOURCES}
-    thirdparty/tinyxml2/tinyxml2.cpp
+# Vendored as source, like thirdparty/miniz. It renders with the bundled XITS
+# fonts, whose cmap is Unicode-based, so symbols resolve to the glyphs they
+# actually contain. (The previous MicroTeX vendor addressed glyphs by TeX font
+# codes that none of its fonts carried: cmsy10 0x31 is Infinity in the font
+# but \sum in the symbol table, which is why every operator fell back to a
+# random latin glyph.)
+file(GLOB JKQTCOMMON_SOURCES "${CMAKE_SOURCE_DIR}/thirdparty/jkqtcommon/*.cpp")
+add_library(jkqtcommon STATIC ${JKQTCOMMON_SOURCES})
+target_include_directories(jkqtcommon PUBLIC
+    "${CMAKE_SOURCE_DIR}/thirdparty"
+    "${CMAKE_SOURCE_DIR}/thirdparty/jkqtcommon"
 )
-target_include_directories(microtex PUBLIC
-    "${CMAKE_SOURCE_DIR}/thirdparty/microtex/src"
-    "${CMAKE_SOURCE_DIR}/thirdparty/microtex/src/platform/qt"
-    "${CMAKE_SOURCE_DIR}/thirdparty/tinyxml2"
-)
-# BUILD_QT selects its Qt Graphics2D/Font back end (src/platform/qt).
-# NDEBUG keeps the vendored library out of its verbose/debug code paths in
-# Debug builds; the app's own debug flags are unaffected.
-target_compile_definitions(microtex PRIVATE BUILD_QT NDEBUG)
-set_target_properties(microtex PROPERTIES
-    CXX_STANDARD 17
-    CXX_STANDARD_REQUIRED ON
-    POSITION_INDEPENDENT_CODE ON
-)
-target_link_libraries(microtex PUBLIC
+target_link_libraries(jkqtcommon PUBLIC
     Qt${QT_VERSION_MAJOR}::Core
     Qt${QT_VERSION_MAJOR}::Gui
     Qt${QT_VERSION_MAJOR}::Widgets
+)
+
+file(GLOB_RECURSE JKQTMATH_SOURCES
+    "${CMAKE_SOURCE_DIR}/thirdparty/jkqtmathtext/*.cpp"
+)
+add_library(jkqtmathtext STATIC
+    ${JKQTMATH_SOURCES}
+    thirdparty/jkqtmathtext/resources/xits.qrc
+)
+target_include_directories(jkqtmathtext PUBLIC
+    "${CMAKE_SOURCE_DIR}/thirdparty"
+    "${CMAKE_SOURCE_DIR}/thirdparty/jkqtmathtext"
+    "${CMAKE_SOURCE_DIR}/thirdparty/jkqtmathtext/nodes"
+    "${CMAKE_SOURCE_DIR}/thirdparty/jkqtmathtext/parsers"
+    "${CMAKE_SOURCE_DIR}/thirdparty/jkqtcommon"
+)
+# Compile the XITS fonts into the library and initialise the resource from
+# jkqtmathtexttools.cpp (Q_INIT_RESOURCE(xits)).
+target_compile_definitions(jkqtmathtext PUBLIC JKQTMATHTEXT_COMPILED_WITH_XITS)
+target_link_libraries(jkqtmathtext PUBLIC
+    jkqtcommon
+    Qt${QT_VERSION_MAJOR}::Core
+    Qt${QT_VERSION_MAJOR}::Gui
+    Qt${QT_VERSION_MAJOR}::Widgets
+)
+set_target_properties(jkqtmathtext jkqtcommon PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON
 )
 
 # ============================================================================
@@ -1262,7 +1281,7 @@ endif()
 # LaTeX math rendering for Markdown notes and text boxes.
 # Plain signature: the platform branches below also use the plain
 # form for speedynote, and CMake forbids mixing the two.
-target_link_libraries(speedynote microtex)
+target_link_libraries(speedynote jkqtmathtext)
 
 # ============================================================================
 # Version Defines (single source of truth: project(VERSION ...) above)

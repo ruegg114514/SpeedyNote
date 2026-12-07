@@ -1,17 +1,16 @@
 #pragma once
 
 // ============================================================================
-// MathRenderer - MicroTeX wrapper that rasterises LaTeX math to a QImage
+// MathRenderer - rasterises LaTeX math to a QImage
 // ============================================================================
-// MicroTeX is vendored under thirdparty/microtex. Its TeX fonts are compiled
-// into the binary (src/res/font/*.def.cpp) and the actual .ttf files are
-// embedded in resources.qrc under the "fonts/" prefix, which is exactly the
-// path MicroTeX asks QFontDatabase for (see src/platform/qt/graphic_qt.cpp:
-// a file that does not exist on disk is retried as ":/<name>").
+// Backed by JKQTMathText (thirdparty/jkqtmathtext, LGPL 2.1), which renders
+// with the XITS fonts compiled into the binary (resources/xits.qrc). Unlike
+// the MicroTeX vendor it replaced, XITS carries a Unicode cmap, so \sum,
+// \sqrt, \pm and the Greek letters resolve to the glyphs they name.
 //
 // Rendering is done once per (latex, size, colour, dpr) and memoised: a note
-// page can repeat the same formula many times, and MicroTeX parsing is the
-// expensive part of the work.
+// page can repeat the same formula many times, and parsing is the expensive
+// part of the work.
 // ============================================================================
 
 #include <QColor>
@@ -28,7 +27,7 @@ struct MathImage {
 
 class MathRenderer {
 public:
-    /// Lazy one-time MicroTeX initialisation. Safe to call on every render.
+    /// True when the renderer is usable. Safe to call on every render.
     static bool isAvailable();
 
     /**
