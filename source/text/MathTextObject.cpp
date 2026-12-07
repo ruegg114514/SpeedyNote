@@ -36,9 +36,17 @@ enum Property {
     AllowOverflowProperty,
 };
 
-/// Below this fraction of its natural size a formula is no longer shrunk: the
-/// loss of legibility is worse than a horizontal scrollbar.
-constexpr qreal kMinimumScale = 0.75;
+/// Never shrink a formula.
+///
+/// A formula is one unbreakable unit: fitting it to the column costs
+/// legibility in a way that re-wrapping a line of text never does, and it made
+/// individual formulas visibly smaller than their neighbours. At 1.0 the object
+/// always keeps its natural size and the caller widens the document instead, so
+/// the view scrolls horizontally.
+///
+/// Only callers that cannot scroll (text boxes) still fit, by passing
+/// allowOverflow = false.
+constexpr qreal kMinimumScale = 1.0;
 
 /// Everything a formula needs, pulled out of its QTextCharFormat.
 struct MathSpec {
