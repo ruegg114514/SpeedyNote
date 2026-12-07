@@ -30,6 +30,7 @@ class QLineEdit;
 class QPushButton;
 class QScrollArea;
 class QTextEdit;
+class QResizeEvent;
 class QTimer;
 class QVBoxLayout;
 class AiMessageBubble;
