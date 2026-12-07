@@ -1,7 +1,9 @@
 #include "MarkdownNoteEntry.h"
 #include "MarkdownMath.h"
 #include "../../markdown/qmarkdowntextedit.h"
+#include <QTextBrowser>
 #include <QTextDocument>
+#include <QtMath>
 #include <QApplication>
 #include <QPalette>
 #include <QDesktopServices>
