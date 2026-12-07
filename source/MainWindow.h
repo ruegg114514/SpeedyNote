@@ -930,6 +930,7 @@ private:
     QMetaObject::Connection m_linkSlotsConn;          // SB2: For linkSlotsChanged
     QMetaObject::Connection m_pdfBannerReserveConn;  // Banner height → search bar Y
     QMetaObject::Connection m_strokesChangedConn;      // OCR: For strokesChanged → debounce
+    QMetaObject::Connection m_aiRegionConn;            // AI: capture → right-sidebar chat
     QMetaObject::Connection m_ocrConvertConn;          // For convertOcrTextRequested
     QMetaObject::Connection m_textBoxLayoutConn;       // Text-box commit → search invalidation
     

@@ -2584,6 +2584,10 @@ void MainWindow::connectViewportScrollSignals(DocumentViewport* viewport) {
         disconnect(m_textBoxLayoutConn);
         m_textBoxLayoutConn = {};
     }
+    if (m_aiRegionConn) {
+        disconnect(m_aiRegionConn);
+        m_aiRegionConn = {};
+    }
 
     // End an inline session before another pane/tab becomes active. This
     // prevents two viewport-owned editors from mutating the same object.
@@ -2720,7 +2724,7 @@ void MainWindow::connectViewportScrollSignals(DocumentViewport* viewport) {
     // AI: a "发送给 AI" capture is sent straight to the sidebar's AI page.
     // The sidebar opens on demand and the request fires immediately, without
     // an attachment tray.
-    connect(viewport, &DocumentViewport::aiRegionCaptured, this,
+    m_aiRegionConn = connect(viewport, &DocumentViewport::aiRegionCaptured, this,
             [this](const QImage& image, int pageIndex) {
                 if (!markdownNotesSidebar) return;
                 if (!markdownNotesSidebar->isVisible()) {
