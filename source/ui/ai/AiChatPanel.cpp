@@ -154,11 +154,15 @@ public:
             MarkdownMath::renderIntoDocument(m_body->document(), markdown, options);
         if (availableWidth > 0) {
             if (maxFormulaWidth > qreal(availableWidth)) {
-                // Keep the formula at its natural size and let the viewport
-                // scroll horizontally instead of clipping the right edge.
-                m_body->document()->setTextWidth(qRound(maxFormulaWidth) + 6);
+                // QTextEdit in WidgetWidth mode pins the document width to the
+                // viewport, so a wider image is clipped no matter what width
+                // the format asks for. NoWrap lets the document keep the
+                // formula width and the view scroll horizontally instead.
+                m_body->setLineWrapMode(QTextEdit::NoWrap);
+                m_body->document()->setTextWidth(qCeil(maxFormulaWidth) + 6);
                 m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
             } else {
+                m_body->setLineWrapMode(QTextEdit::WidgetWidth);
                 m_body->document()->setTextWidth(availableWidth);
             }
         }

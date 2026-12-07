@@ -279,9 +279,11 @@ void MarkdownNoteEntry::updatePreview() {
         const int viewWidth = previewBrowser->viewport()->width();
         if (viewWidth > 0) {
             if (maxFormulaWidth > qreal(viewWidth)) {
-                previewBrowser->document()->setTextWidth(qRound(maxFormulaWidth) + 6);
+                previewBrowser->setLineWrapMode(QTextEdit::NoWrap);
+                previewBrowser->document()->setTextWidth(qCeil(maxFormulaWidth) + 6);
                 previewBrowser->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
             } else {
+                previewBrowser->setLineWrapMode(QTextEdit::WidgetWidth);
                 previewBrowser->document()->setTextWidth(viewWidth);
             }
         }
@@ -300,9 +302,10 @@ void MarkdownNoteEntry::adjustPreviewHeight() {
         return;
     }
 
-    // updatePreview() widens the document when a formula is wider than the
-    // viewport (horizontal scroll); do not shrink that back here.
-    if (previewBrowser->document()->textWidth() < viewportWidth)
+    // updatePreview() switches to NoWrap and widens the document when a
+    // formula is wider than the viewport (horizontal scroll); only re-apply
+    // the viewport width in normal wrapping mode.
+    if (previewBrowser->lineWrapMode() != QTextEdit::NoWrap)
         previewBrowser->document()->setTextWidth(viewportWidth);
     int docHeight = static_cast<int>(previewBrowser->document()->size().height())
                     + (previewBrowser->height() - previewBrowser->viewport()->height())

@@ -1,21 +1,21 @@
 // ============================================================================
 // MathRenderer - LaTeX formula -> QImage, backed by JKQTMathText
 // ============================================================================
-// Earlier revisions wrapped MicroTeX, which addresses glyphs by TeX font
-// codes while every font it ships carries a Latin/Unicode cmap. cmsy10 code
-// 0x31 is Infinity in the font and \sum in the symbol table, 0x50 is a
-// calligraphic P, so operators, Greek letters and radicals were drawn as
-// unrelated latin glyphs (sum -> "X", sqrt -> "§", pm -> "i"). No font in
-// the upstream repository (master, v0.0.1, or a Bakoma build) puts the
-// expected glyph at those codes, so this is not fixable by swapping files.
+// Two independent clipping sources had to be closed here:
 //
-// JKQTMathText renders with the XITS fonts it ships (Unicode cmap), and each
-// symbol therefore resolves to the glyph it names. It also covers the note
-// vocabulary: fractions, radicals, scripts, big operators, matrices, cases
-// and aligned blocks.
+// 1. JKQTMathText::getSize() reports the node-tree width, which can be a few
+//    pixels short of where draw() actually stops (italic correction, \left/
+//    \right delimiters, operator limits). Allocating the image from getSize()
+//    cut the right edge off. We now draw on a generous canvas and crop to the
+//    x coordinate draw() returns.
 //
-// Contract with the callers (MarkdownMath, MarkdownNoteEntry, TextBoxObject):
-// same MathImage { image, widthPx, heightPx, depthPx, ok }.
+// 2. QTextImageHandler draws an image into the rect from QTextImageFormat,
+//    and QTextEdit in WidgetWidth mode forces the document width to the
+//    viewport, so an image wider than the viewport is clipped no matter what
+//    width the format asks for. AiChatPanel therefore switches to NoWrap +
+//    the widest formula width when a formula overflows (horizontal scroll).
+//
+// Contract with callers stays MathImage { image, widthPx, heightPx, depthPx }.
 // ============================================================================
 
 #include "MathRenderer.h"
@@ -75,41 +75,48 @@ MathImage MathRenderer::render(const QString& latex, int fontPx, const QColor& f
         return out;
     }
 
-    // Measure on a throwaway painter: getSize/getAscent need one, and the
-    // real image cannot be allocated before its size is known.
     QImage probe(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter probePainter(&probe);
     const QSizeF size = math.getSize(probePainter);
     const double ascent = math.getAscent(probePainter);
     const double descent = math.getDescent(probePainter);
     probePainter.end();
-
     if (size.width() <= 0.0 || size.height() <= 0.0) return out;
 
-    // One logical pixel of padding keeps antialiased edges and italic
-    // overhangs from being clipped by the document's image rect.
     const qreal scale = qMax<qreal>(1.0, dpr);
-    const int pixelWidth = qCeil(size.width() * scale) + 2;
-    const int pixelHeight = qCeil((ascent + descent) * scale) + 2;
+    const qreal margin = 4.0;   // logical px of breathing room on every side
 
-    QImage image(pixelWidth, pixelHeight, QImage::Format_ARGB32_Premultiplied);
-    image.setDevicePixelRatio(scale);
-    image.fill(Qt::transparent);
+    // Draw on a canvas that is certainly large enough, then crop to the
+    // extent draw() returns. This removes getSize()'s underestimate entirely
+    // instead of guessing a padding value.
+    const qreal canvasWidth = size.width() + qMax<qreal>(120.0, size.width() * 0.5);
+    const qreal canvasHeight = qMax(size.height(), ascent + descent) + 80.0;
 
-    QPainter painter(&image);
+    QImage canvas(qCeil(canvasWidth * scale), qCeil(canvasHeight * scale),
+                  QImage::Format_ARGB32_Premultiplied);
+    canvas.setDevicePixelRatio(scale);
+    canvas.fill(Qt::transparent);
+
+    QPainter painter(&canvas);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
     painter.scale(scale, scale);
-    painter.translate(1.0, 1.0);
-    // y is the baseline in this overload; draw() with a QPointF would treat
-    // its argument as the top-left corner.
-    math.draw(painter, 0.0, ascent, false);
+    painter.translate(margin, margin + ascent);
+    const double xend = math.draw(painter, 0.0, 0.0, false);
     painter.end();
 
+    const qreal contentWidth = qMax(size.width(), xend) + margin * 2.0;
+    const qreal contentHeight = qMax(size.height(), ascent + descent) + margin * 2.0;
+    if (contentWidth <= margin * 2.0 || contentHeight <= margin * 2.0) return out;
+
+    QImage image = canvas.copy(0, 0, qCeil(contentWidth * scale),
+                               qCeil(contentHeight * scale));
+    image.setDevicePixelRatio(scale);
+
     out.image = image;
-    out.widthPx = size.width() + 2;
-    out.heightPx = ascent + descent + 2;
-    out.depthPx = descent + 1;
+    out.widthPx = contentWidth;
+    out.heightPx = contentHeight;
+    out.depthPx = descent + margin;
     out.ok = true;
 
     renderCache().insert(key, CacheEntry{image, out.widthPx, out.heightPx, out.depthPx});
