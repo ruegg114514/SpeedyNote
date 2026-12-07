@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - work-palm
+      - feat/ai-math
   workflow_dispatch:
 
 permissions:
