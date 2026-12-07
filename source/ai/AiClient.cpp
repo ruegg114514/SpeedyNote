@@ -42,6 +42,51 @@ QString contentToString(const QJsonValue& value) {
 const QString kThinkOpen = QStringLiteral("<think");
 const QString kThinkClose = QStringLiteral("</think");
 
+/// Text of a non-streaming chat-completion response, or empty when the body is
+/// not that shape.
+QString jsonToText(const QByteArray& body) {
+    const QJsonDocument doc = QJsonDocument::fromJson(body);
+    if (!doc.isObject()) return QString();
+    const QJsonArray choices = doc.object().value(QStringLiteral("choices")).toArray();
+    if (choices.isEmpty()) return QString();
+    return contentToString(choices.first().toObject()
+                               .value(QStringLiteral("message"))
+                               .toObject()
+                               .value(QStringLiteral("content")));
+}
+
+/// Text of a server-sent-events stream, accumulated without emitting signals.
+QString sseToText(const QByteArray& body) {
+    QString text;
+    for (const QByteArray& rawLine : body.split('\n')) {
+        QByteArray line = rawLine.trimmed();
+        if (!line.startsWith("data:")) continue;
+        line = line.mid(5).trimmed();
+        if (line.isEmpty() || line == "[DONE]") continue;
+        const QJsonDocument doc = QJsonDocument::fromJson(line);
+        if (!doc.isObject()) continue;
+        const QJsonArray choices = doc.object().value(QStringLiteral("choices")).toArray();
+        if (choices.isEmpty()) continue;
+        const QJsonObject delta = choices.first().toObject()
+                                      .value(QStringLiteral("delta")).toObject();
+        text += contentToString(delta.value(QStringLiteral("content")));
+    }
+    return text;
+}
+
+/// Short, human-readable description of a body we could not parse. Showing the
+/// first characters is what tells an HTML gateway page apart from a provider
+/// that simply ignored the `stream` flag.
+QString describeBody(const QByteArray& body) {
+    const QString text = QString::fromUtf8(body).trimmed();
+    if (text.isEmpty()) return QStringLiteral("空响应");
+    if (text.startsWith(QLatin1Char('<'))
+        || text.contains(QStringLiteral("<!doctype"), Qt::CaseInsensitive)) {
+        return QStringLiteral("HTML 页面（多半是网关或代理的错误页）：") + text.left(100);
+    }
+    return text.left(160);
+}
+
 /// Longest suffix of @p text that is a prefix of @p needle. A tag split across
 /// two SSE deltas must not be printed as literal text.
 int danglingTagPrefix(const QString& text, const QString& needle) {
@@ -309,23 +354,22 @@ void AiClient::onReplyFinished() {
     QNetworkReply* reply = m_reply;
     m_reply = nullptr;
 
-    // Drain anything the SSE parser has not seen yet.
-    if (m_streaming) {
-        m_buffer += reply->readAll();
-        if (!m_buffer.trimmed().isEmpty()) {
-            for (const QByteArray& line : m_buffer.split('\n')) handleSseLine(line);
-            m_buffer.clear();
-        }
-    }
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const int networkError = static_cast<int>(reply->error());
+    const QString errorText = reply->errorString();
+    const QByteArray retryAfter = reply->rawHeader("Retry-After");
 
-    if (reply->error() != QNetworkReply::NoError) {
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const int networkError = static_cast<int>(reply->error());
-        const QString errorText = reply->errorString();
-        const QByteArray retryAfter = reply->rawHeader("Retry-After");
-        const QByteArray errorBody = reply->readAll();
-        const QString detail = QString::fromUtf8(errorBody).trimmed().left(400);
-        reply->deleteLater();
+    // Everything not consumed yet. For a streaming request the previous deltas
+    // are already in m_text; the raw body is what the diagnostics below use.
+    QByteArray body = reply->readAll();
+    if (m_streaming) {
+        body = m_buffer + body;
+        m_buffer.clear();
+    }
+    reply->deleteLater();
+
+    if (networkError != QNetworkReply::NoError) {
+        const QString detail = QString::fromUtf8(body).trimmed().left(400);
 
         // Retry only when nothing has been streamed yet: restarting after a
         // partial answer would append a second copy of the text.
@@ -359,32 +403,25 @@ void AiClient::onReplyFinished() {
         return;
     }
 
-    if (!m_streaming) {
-        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        reply->deleteLater();
-        if (!doc.isObject()) {
-            finishFailure(tr("无法解析 AI 响应（不是 JSON）。"));
-            return;
+    if (m_streaming) {
+        if (!body.trimmed().isEmpty()) {
+            for (const QByteArray& line : body.split('\n')) handleSseLine(line);
         }
-        const QJsonArray choices = doc.object().value(QStringLiteral("choices")).toArray();
-        if (choices.isEmpty()) {
-            finishFailure(tr("AI 响应里没有 choices。"));
-            return;
-        }
-        m_text = contentToString(choices.first().toObject()
-                                     .value(QStringLiteral("message"))
-                                     .toObject()
-                                     .value(QStringLiteral("content")));
-        // Same reasoning-stripping as the streaming path.
-        m_thinkPending.clear();
-        m_inThinking = false;
-        m_text = stripThinking(m_text, /*flush=*/true);
+        // Some relays ignore "stream": true and answer with a single JSON body.
+        if (m_text.trimmed().isEmpty()) m_text = jsonToText(body);
     } else {
-        reply->deleteLater();
+        m_text = jsonToText(body);
+        // ... and some stream even when stream is false.
+        if (m_text.trimmed().isEmpty()) m_text = sseToText(body);
     }
 
+    // Same reasoning-stripping as the streaming path.
+    m_thinkPending.clear();
+    m_inThinking = false;
+    m_text = stripThinking(m_text, /*flush=*/true);
+
     if (m_text.trimmed().isEmpty()) {
-        finishFailure(tr("AI 返回了空回答。"));
+        finishFailure(tr("AI 返回了无法解析的内容：%1").arg(describeBody(body)));
         return;
     }
     finishSuccess();
