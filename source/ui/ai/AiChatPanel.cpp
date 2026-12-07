@@ -34,9 +34,13 @@
 #include <QSizePolicy>
 #include <QStyle>
 #include <QTextBrowser>
+#include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextEdit>
+#include <QTextLayout>
+#include <QTextLine>
+#include <QAbstractTextDocumentLayout>
 #include <QTimer>
 #include <QtMath>
 #include <QUuid>
@@ -142,16 +146,24 @@ public:
     }
 
     void setMarkdown(const QString& markdown, const QColor& textColor, int fontPx) {
-        m_markdown = markdown;
+        // A reply that ends in a run of newlines turns into empty paragraphs,
+        // which the document still lays out and the height then accounts for.
+        // Trimming the tail is the cheap half of the fix; adjustBodyHeight()
+        // also stops counting trailing blank blocks.
+        QString text = markdown;
+        while (!text.isEmpty() && text.at(text.size() - 1).isSpace())
+            text.chop(1);
+
+        m_markdown = text;
         m_markdownColor = textColor;
         m_markdownFontPx = fontPx;
         m_hasMarkdown = true;
         // Only formulas care about the column width; plain text just re-wraps
         // on its own. Knowing this up front is what keeps a long transcript
         // from re-parsing every message whenever the panel is resized.
-        m_markdownHasMath = markdown.contains(QLatin1Char('$'))
-            || markdown.contains(QLatin1String("\\("))
-            || markdown.contains(QLatin1String("\\["));
+        m_markdownHasMath = text.contains(QLatin1Char('$'))
+            || text.contains(QLatin1String("\\("))
+            || text.contains(QLatin1String("\\["));
         renderMarkdown();
     }
 
@@ -276,25 +288,47 @@ public:
     }
 
     void adjustBodyHeight() {
-        // The bubble is rendered before it is inserted into the transcript
-        // layout, so viewport()->width() can still be 0. A zero text width
-        // makes QTextDocument wrap after every character, which produced a
-        // body hundreds of lines tall (the "blank block" under a reply) — and,
-        // with a long transcript, a layout storm that looks like a freeze.
         const int width = bodyWidth() > 0 ? bodyWidth() : 300;
 
         // Keep the document width in step with the column. Only a formula that
         // had to keep its natural size may keep the document wider; otherwise
         // a stale width from the first (pre-layout) render would make the
-        // document wrap at the wrong place and reserve far too much height —
-        // the big empty area under short answers.
+        // document wrap at the wrong place and reserve far too much height.
         const qreal target = m_requiredWidth > 0.0
             ? qMax<qreal>(m_requiredWidth, width)
             : qreal(width);
-        if (qAbs(m_body->document()->textWidth() - target) > 0.5)
-            m_body->document()->setTextWidth(target);
 
-        const int height = qCeil(m_body->document()->size().height()) + 4;
+        QTextDocument* doc = m_body->document();
+        if (qAbs(doc->textWidth() - target) > 0.5)
+            doc->setTextWidth(target);
+
+        // Trailing empty blocks are laid out but draw nothing, and a document
+        // laid out at the wrong width reports more height than its content.
+        // Both showed up as a large blank area under a short reply, so the
+        // height is taken from the bottom of the last line that actually
+        // carries something — the bubble ends where the text ends.
+        qreal contentHeight = doc->size().height();
+        QTextBlock last = doc->lastBlock();
+        while (last.isValid() && last.text().trimmed().isEmpty()
+               && last.previous().isValid()) {
+            last = last.previous();
+        }
+        if (last.isValid() && doc->documentLayout()) {
+            const QRectF blockRect = doc->documentLayout()->blockBoundingRect(last);
+            if (blockRect.isValid()) {
+                qreal bottom = blockRect.top();
+                if (QTextLayout* layout = last.layout();
+                    layout && layout->lineCount() > 0) {
+                    const QTextLine line = layout->lineAt(layout->lineCount() - 1);
+                    bottom += line.y() + line.height();
+                } else {
+                    bottom += blockRect.height();
+                }
+                contentHeight = bottom + doc->documentMargin();
+            }
+        }
+
+        const int height = qCeil(contentHeight) + 4;
         m_body->setFixedHeight(qMax(24, height));
     }
 
