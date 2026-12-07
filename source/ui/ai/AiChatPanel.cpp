@@ -235,7 +235,11 @@ public:
         options.fontPx = mathTextSettings().fontPxFor(m_markdownFontPx);
         options.color = m_markdownColor;
         options.dpr = devicePixelRatioF();
-        options.allowOverflow = true;
+        // Always fit the current column. Keeping the natural width and widening
+        // the document made the bubble scroll sideways and left the formula at
+        // a fixed offset instead of re-centring — text does not behave that way
+        // and neither should a formula.
+        options.allowOverflow = false;
 
         // Formulas are QTextObjectInterface objects: they ask the document how
         // wide they may be at layout time and fit themselves to that column.

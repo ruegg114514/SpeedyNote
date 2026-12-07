@@ -283,7 +283,8 @@ void MarkdownNoteEntry::updatePreview() {
         options.fontPx = mathTextSettings().fontPxFor(13);  // preview text is 13px
         options.color = isDarkMode ? QColor("#e6e6e6") : QColor("#1d2939");
         options.dpr = previewBrowser->devicePixelRatioF();
-        options.allowOverflow = true;
+        // Always fit the current column; see AiChatPanel::renderMarkdown().
+        options.allowOverflow = false;
 
         previewBrowser->setLineWrapMode(QTextEdit::WidgetWidth);
 
