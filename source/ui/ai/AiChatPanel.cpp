@@ -28,6 +28,9 @@
 #include <QPalette>
 #include <QMessageBox>
 #include <QPixmap>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QPointingDevice>
+#endif
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -341,13 +344,20 @@ public:
     QTextBrowser* body() const { return m_body; }
     bool isStreaming() const { return m_streaming; }
 
+    /// Asked before a release is treated as an image click. The panel sets it:
+    /// a release that ends a scroll drag must not open the screenshot under the
+    /// finger. The drag has already scrolled the transcript by then, so the
+    /// press position is long gone.
+    std::function<bool()> isDragging;
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
         if (watched == m_body && event->type() == QEvent::Resize && m_hasMarkdown) {
             const auto* resize = static_cast<QResizeEvent*>(event);
             if (resize->size().width() != resize->oldSize().width()) requestReflow();
         }
-        if (event->type() == QEvent::MouseButtonRelease) {
+        if (event->type() == QEvent::MouseButtonRelease
+            && !(isDragging && isDragging())) {
             const auto it = m_imageClicks.constFind(watched);
             if (it != m_imageClicks.constEnd() && it.value()) {
                 it.value()();
@@ -897,6 +907,14 @@ void AiChatPanel::renderMessages() {
     // The bubbles below are about to be destroyed; a drag in progress points
     // into one of them.
     resetFormulaDrag();
+    if (m_touchActive || (m_kineticTimer && m_kineticTimer->isActive())) {
+        // The widget that owned the gesture is being rebuilt: drop it instead
+        // of leaving the state latched on a deleted bubble.
+        m_touchActive = false;
+        m_touchMoved = false;
+        m_touchSource = TouchSource::None;
+        if (m_kineticTimer) m_kineticTimer->stop();
+    }
 
     while (QLayoutItem* item = m_msgLayout->takeAt(0)) {
         if (QWidget* widget = item->widget()) {
@@ -925,8 +943,6 @@ void AiChatPanel::renderMessages() {
 void AiChatPanel::appendMessageBubble(const AiMessage& message, bool streamingTail) {
     auto* bubble = new AiMessageBubble(message.isUser(), m_darkMode, m_msgHost);
     bubble->applyTheme(m_darkMode);
-    // Touch drags over the body must scroll the transcript, not select text.
-    bubble->body()->installEventFilter(this);
     bubble->setRole(message.isUser() ? tr("你") : QStringLiteral("AI"),
                     clockText(message.time));
 
@@ -957,15 +973,19 @@ void AiChatPanel::appendMessageBubble(const AiMessage& message, bool streamingTa
     }
     if (streamingTail) bubble->setStreaming(true);
 
+    // After the row is built, so every label, image and the body's viewport
+    // exists and can carry the gesture filter.
+    installTranscriptFilters(bubble);
+
     m_msgLayout->insertWidget(m_msgLayout->count() - 1, bubble);
 }
 
 AiMessageBubble* AiChatPanel::appendStreamingBubble() {
     auto* bubble = new AiMessageBubble(false, m_darkMode, m_msgHost);
     bubble->applyTheme(m_darkMode);
-    bubble->body()->installEventFilter(this);
     bubble->setRole(QStringLiteral("AI"), clockText(QDateTime::currentMSecsSinceEpoch()));
     bubble->setStreaming(true);
+    installTranscriptFilters(bubble);
     m_msgLayout->insertWidget(m_msgLayout->count() - 1, bubble);
     m_streamingBubble = bubble;
     scrollToBottom();
@@ -989,6 +1009,11 @@ void AiChatPanel::finishStreaming() {
 
 void AiChatPanel::scrollToBottom() {
     if (!m_msgScroll) return;
+    // Don't fight a finger that is currently dragging the transcript (or the
+    // momentum after it): auto-following would snap the row back out from under
+    // the reader while a streaming reply keeps arriving.
+    if (m_touchActive && m_touchMoved) return;
+    if (m_kineticTimer && m_kineticTimer->isActive()) return;
     QScrollBar* bar = m_msgScroll->verticalScrollBar();
     if (bar) QTimer::singleShot(0, this, [bar]() { bar->setValue(bar->maximum()); });
 }
@@ -1241,7 +1266,8 @@ bool AiChatPanel::eventFilter(QObject* watched, QEvent* event) {
         }
     }
 
-    // Tapping a pending screenshot removes it.
+    // Tapping a pending screenshot removes it. Only the release is consumed, so
+    // the press and any touch stream keep flowing normally.
     const QVariant attachment = watched->property("attachmentIndex");
     if (attachment.isValid()) {
         if (event->type() == QEvent::MouseButtonRelease) {
@@ -1250,8 +1276,9 @@ bool AiChatPanel::eventFilter(QObject* watched, QEvent* event) {
                 m_pendingImages.removeAt(index);
                 rebuildAttachmentBar();
             }
+            return true;
         }
-        return true;
+        return QWidget::eventFilter(watched, event);
     }
 
     if (handleFormulaDrag(watched, event)) return true;
@@ -1268,14 +1295,27 @@ bool AiChatPanel::eventFilter(QObject* watched, QEvent* event) {
 // anywhere else scrolls the transcript.
 
 bool AiChatPanel::handleFormulaDrag(QObject* watched, QEvent* event) {
-    auto* body = qobject_cast<QTextBrowser*>(watched);
-    if (!body) return false;
+    // A QTextBrowser's mouse events go to its viewport (a separate widget),
+    // while the touch stream goes to the browser itself. Accept either and
+    // normalise the position to viewport coordinates, because that is what the
+    // document cursor is laid out in.
+    QTextBrowser* body = qobject_cast<QTextBrowser*>(watched);
+    QWidget* surface = nullptr;
+    if (body) {
+        surface = body->viewport();
+    } else if (auto* widget = qobject_cast<QWidget*>(watched)) {
+        if (auto* parentBody = qobject_cast<QTextBrowser*>(widget->parentWidget())) {
+            body = parentBody;
+            surface = widget;
+        }
+    }
+    if (!body || !surface) return false;
 
     if (event->type() == QEvent::MouseButtonPress) {
         auto* mouse = static_cast<QMouseEvent*>(event);
         if (mouse->button() != Qt::LeftButton) return false;
 
-        const QPoint viewportPos = body->viewport()->mapFrom(body, mouse->pos());
+        const QPoint viewportPos = body->viewport()->mapFrom(surface, mouse->pos());
         QTextCursor cursor = body->cursorForPosition(viewportPos);
         const QTextCharFormat format = cursor.charFormat();
         if (format.objectType() != MathTextObject::objectType()) return false;
@@ -1293,9 +1333,12 @@ bool AiChatPanel::handleFormulaDrag(QObject* watched, QEvent* event) {
         return true;
     }
 
-    if (!m_draggingFormula || m_dragFormulaBody != body) return false;
+    // A formula that was being panned outlives a transcript rebuild only if the
+    // release arrives; a stale one would block the next scroll.
+    if (m_draggingFormula && m_dragFormulaBody != body) return false;
 
     if (event->type() == QEvent::MouseMove) {
+        if (!m_draggingFormula) return false;
         auto* mouse = static_cast<QMouseEvent*>(event);
         const int dx = mouse->pos().x() - m_dragStartX;
         const qreal offset =
@@ -1305,7 +1348,7 @@ bool AiChatPanel::handleFormulaDrag(QObject* watched, QEvent* event) {
         return true;
     }
 
-    if (event->type() == QEvent::MouseButtonRelease) {
+    if (event->type() == QEvent::MouseButtonRelease && m_draggingFormula) {
         resetFormulaDrag();
         return true;
     }
@@ -1329,16 +1372,50 @@ void AiChatPanel::resetFormulaDrag() {
 // QTreeWidget/QListView on Android — see OutlinePanelTreeWidget). So the drag
 // is applied to the scrollbar directly here, with a small kinetic tail.
 //
-// Only synthesized (touch-derived) mouse events are taken over: a real mouse
-// drag keeps its normal meaning.
+// Two event streams have to be covered, because which one arrives depends on
+// the platform and the driver:
+//
+//   * a real QTouchEvent stream — Android, and any widget that accepts touches;
+//   * synthesized mouse events — Windows tablets, where a finger drag arrives
+//     as a mouse press/move/release. On some Windows touch drivers those are
+//     even flagged as "not synthesized", so the device type is consulted too.
+//
+// A pen or a real mouse keeps its normal meaning: only synthesized events and
+// touch-screen/touch-pad devices start a drag.
 
 namespace {
+constexpr int kTouchDragSlop = 8;  // px a press may wander and still be a tap
+
 QPoint globalPositionOf(const QMouseEvent* event) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     return event->globalPosition().toPoint();
 #else
     return event->globalPos();
 #endif
+}
+
+/// Whether this press should start a transcript drag. Real mouse input is left
+/// alone (a desktop user scrolls with the wheel or the scrollbar), but finger
+/// and pen input must scroll even when the platform reports it as a plain,
+/// non-synthesized mouse event.
+bool looksLikeFingerOrPen(const QMouseEvent* event) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    if (const QPointingDevice* device = event->pointingDevice()) {
+        switch (device->type()) {
+        case QPointingDevice::DeviceType::TouchScreen:
+        case QPointingDevice::DeviceType::TouchPad:
+            return true;
+        default:
+            break;
+        }
+    }
+#endif
+    return event->source() != Qt::MouseEventNotSynthesized;
+}
+
+bool isTouchStreamEvent(QEvent::Type type) {
+    return type == QEvent::TouchBegin || type == QEvent::TouchUpdate
+        || type == QEvent::TouchEnd || type == QEvent::TouchCancel;
 }
 
 // Qt 5 and 6 disagree on both the touch-point type and its accessor.
@@ -1364,65 +1441,86 @@ inline QPoint touchGlobalPos(const TouchPointType& point) {
 bool AiChatPanel::handleTouchEvent(QEvent* event) {
     if (!m_msgScroll || !m_kineticTimer) return false;
 
-    // Qt on Android usually delivers QTouchEvent and never synthesizes a mouse
-    // press for it, so the touch stream is handled first — the mouse branch
-    // below is only a fallback for devices that do synthesize.
-    if (event->type() == QEvent::TouchBegin
-        || event->type() == QEvent::TouchUpdate
-        || event->type() == QEvent::TouchEnd) {
+    // ---- finger drags that arrive as a real touch stream ------------------
+    // Android, and Windows whenever the widget under the finger accepts touch
+    // events (the transcript's viewport and host both do).
+    if (isTouchStreamEvent(event->type())) {
         auto* touch = static_cast<QTouchEvent*>(event);
         const QList<TouchPointType> points = touchPointsOf(touch);
-        if (points.isEmpty()) return false;
+        if (points.isEmpty()) {
+            // A cancelled sequence may arrive without points; do not leave the
+            // drag latched as active.
+            if (event->type() == QEvent::TouchCancel && m_touchActive)
+                endTouchScroll();
+            return false;
+        }
         if (points.size() > 1) {  // pinch / two-finger: not a scroll
             if (m_touchActive) endTouchScroll();
             return false;
         }
 
+        const QPoint pos = touchGlobalPos(points.first());
         if (event->type() == QEvent::TouchBegin) {
             m_kineticTimer->stop();
-            beginTouchScroll(touchGlobalPos(points.first()));
-            return false;  // let the press through: taps still need to land
+            beginTouchScroll(pos, TouchSource::TouchEvent);
+            // Take the whole sequence, otherwise Qt also synthesizes a mouse
+            // press for the same finger and the two fight over the scrollbar.
+            // A tap is replayed as a click on release instead (sendTapAt).
+            event->accept();
+            return true;
         }
-        if (!m_touchActive) return false;
+        if (!m_touchActive || m_touchSource != TouchSource::TouchEvent) return false;
 
         if (event->type() == QEvent::TouchUpdate) {
             if (!m_touchMoved) {
-                const QPoint delta = touchGlobalPos(points.first()) - m_touchPress;
-                if (delta.manhattanLength() < 8) return false;  // tap tolerance
+                if ((pos - m_touchPress).manhattanLength() < kTouchDragSlop)
+                    return false;  // still a tap
                 m_touchMoved = true;
             }
-            updateTouchScroll(touchGlobalPos(points.first()));
+            updateTouchScroll(pos);
             event->accept();
             return true;
         }
 
+        // TouchEnd / TouchCancel.
         const bool moved = m_touchMoved;
+        const bool cancelled = event->type() == QEvent::TouchCancel;
         endTouchScroll();
-        return moved;
+        if (!moved && !cancelled) sendTapAt(pos);
+        event->accept();
+        return true;
     }
 
+    // ---- finger drags that arrive as (synthesized) mouse events -----------
+    // Windows tablets deliver a finger drag this way; the touch stream above is
+    // not guaranteed to be generated for it.
     switch (event->type()) {
     case QEvent::MouseButtonPress: {
         auto* mouse = static_cast<QMouseEvent*>(event);
         if (mouse->button() != Qt::LeftButton) return false;
-        if (mouse->source() == Qt::MouseEventNotSynthesized) return false;
+        // A touch stream already owns this gesture: the synthesized press is
+        // the same finger and must not restart the drag from zero.
+        if (m_touchActive && m_touchSource == TouchSource::TouchEvent) return false;
+        if (!looksLikeFingerOrPen(mouse)) return false;
         m_kineticTimer->stop();
-        beginTouchScroll(globalPositionOf(mouse));
+        beginTouchScroll(globalPositionOf(mouse), TouchSource::MouseEvent);
         return false;  // let the press through: taps still need to land
     }
     case QEvent::MouseMove: {
-        if (!m_touchActive) return false;
+        if (!m_touchActive || m_touchSource != TouchSource::MouseEvent) return false;
         auto* mouse = static_cast<QMouseEvent*>(event);
+        const QPoint global = globalPositionOf(mouse);
         if (!m_touchMoved) {
-            const QPoint delta = globalPositionOf(mouse) - m_touchPress;
-            if (delta.manhattanLength() < 8) return false;  // tap tolerance
+            if ((global - m_touchPress).manhattanLength() < kTouchDragSlop)
+                return false;  // still a tap
             m_touchMoved = true;
         }
-        updateTouchScroll(globalPositionOf(mouse));
+        updateTouchScroll(global);
+        event->accept();
         return true;
     }
     case QEvent::MouseButtonRelease: {
-        if (!m_touchActive) return false;
+        if (!m_touchActive || m_touchSource != TouchSource::MouseEvent) return false;
         const bool moved = m_touchMoved;
         endTouchScroll();
         return moved;  // a plain tap keeps its normal meaning
@@ -1432,7 +1530,8 @@ bool AiChatPanel::handleTouchEvent(QEvent* event) {
     }
 }
 
-void AiChatPanel::beginTouchScroll(const QPoint& globalPos) {
+void AiChatPanel::beginTouchScroll(const QPoint& globalPos, TouchSource source) {
+    m_touchSource = source;
     m_touchActive = true;
     m_touchMoved = false;
     m_touchPress = globalPos;
@@ -1458,7 +1557,42 @@ void AiChatPanel::endTouchScroll() {
     const bool keepKinetic = m_touchMoved && qAbs(m_touchVelocity) > 0.05;
     m_touchActive = false;
     m_touchMoved = false;
+    m_touchSource = TouchSource::None;
     if (keepKinetic) m_kineticTimer->start();
+}
+
+void AiChatPanel::sendTapAt(const QPoint& globalPos) {
+    // Accepting the touch sequence suppresses Qt's synthesized mouse events, so
+    // a tap has to be replayed by hand or a finger would stop opening links,
+    // screenshots and the 复制/存为笔记 buttons.
+    QWidget* target = QApplication::widgetAt(globalPos);
+    if (!target) return;
+    const QPoint local = target->mapFromGlobal(globalPos);
+    QMouseEvent press(QEvent::MouseButtonPress, local, globalPos, Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(target, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, local, globalPos, Qt::LeftButton,
+                        Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(target, &release);
+}
+
+void AiChatPanel::installTranscriptFilters(AiMessageBubble* bubble) {
+    if (!bubble) return;
+
+    // The drag has to be caught where it starts. A QTextBrowser passes its
+    // mouse input to its own viewport widget, so filtering the browser alone
+    // never fires - which is exactly why a finger drag over an answer did
+    // nothing on a tablet, while the gaps between bubbles scrolled fine.
+    bubble->isDragging = [this]() { return m_touchMoved; };
+    bubble->installEventFilter(this);
+    const QList<QWidget*> parts = bubble->findChildren<QWidget*>();
+    for (QWidget* part : parts) {
+        // Buttons and scrollbars keep their own press/release pairing; eating a
+        // release from them would leave them stuck in the pressed state.
+        if (qobject_cast<QPushButton*>(part) || qobject_cast<QScrollBar*>(part))
+            continue;
+        part->installEventFilter(this);
+    }
 }
 
 void AiChatPanel::resizeEvent(QResizeEvent* event) {

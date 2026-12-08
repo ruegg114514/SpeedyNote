@@ -130,10 +130,24 @@ private:
     void rebuildAttachmentBar();
 
     // ---- touch scrolling (tablets) ----
+    /// Which event stream owns the drag in progress. A finger is reported
+    /// either as a real touch stream or as synthesized mouse events (Windows
+    /// tablets use the latter); the two must not drive the scroll together.
+    enum class TouchSource { None, TouchEvent, MouseEvent };
+
     bool handleTouchEvent(QEvent* event);
-    void beginTouchScroll(const QPoint& globalPos);
+    void beginTouchScroll(const QPoint& globalPos, TouchSource source);
     void updateTouchScroll(const QPoint& globalPos);
     void endTouchScroll();
+
+    /// Deliver a tap that was swallowed with the touch sequence as a normal
+    /// mouse click, so links, images and buttons still respond to a finger.
+    void sendTapAt(const QPoint& globalPos);
+
+    /// Install this panel's gesture filter on every widget a transcript row is
+    /// made of. The row's QTextBrowser hands its mouse input to a separate
+    /// viewport widget, so filtering the browser alone never sees the drag.
+    void installTranscriptFilters(AiMessageBubble* bubble);
 
     // ---- panning a formula wider than its column ----
     bool handleFormulaDrag(QObject* watched, QEvent* event);
@@ -175,6 +189,7 @@ private:
     qreal        m_touchVelocity = 0.0;
     bool         m_touchActive = false;
     bool         m_touchMoved = false;
+    TouchSource  m_touchSource = TouchSource::None;
 
     // Panning a formula that is wider than its column.
     bool          m_draggingFormula = false;
