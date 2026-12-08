@@ -44,6 +44,7 @@
 #include <QTextLine>
 #include <QAbstractTextDocumentLayout>
 #include <QTimer>
+#include <QTouchEvent>
 #include <QtMath>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -89,6 +90,10 @@ public:
         // drag that should scroll the transcript would start a selection
         // instead. Copying is available from the bubble's 复制 button.
         m_body->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+        // Take touch events directly: on Android/Qt the drag is often delivered
+        // as QTouchEvent and never synthesized into a mouse press, so a filter
+        // that only looks at mouse events never fires.
+        m_body->setAttribute(Qt::WA_AcceptTouchEvents, true);
         m_body->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         m_body->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         m_body->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -510,6 +515,8 @@ void AiChatPanel::setupUi() {
     // the bubbles. The panel filters the synthesized mouse events itself.
     m_msgScroll->viewport()->installEventFilter(this);
     m_msgHost->installEventFilter(this);
+    m_msgScroll->viewport()->setAttribute(Qt::WA_AcceptTouchEvents, true);
+    m_msgHost->setAttribute(Qt::WA_AcceptTouchEvents, true);
     root->addWidget(m_msgScroll, 1);
 
     // ---- composer ----
@@ -1333,10 +1340,66 @@ QPoint globalPositionOf(const QMouseEvent* event) {
     return event->globalPos();
 #endif
 }
+
+// Qt 5 and 6 disagree on both the touch-point type and its accessor.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+using TouchPointType = QEventPoint;
+inline QList<TouchPointType> touchPointsOf(const QTouchEvent* event) {
+    return event->points();
+}
+inline QPoint touchGlobalPos(const TouchPointType& point) {
+    return point.globalPosition().toPoint();
+}
+#else
+using TouchPointType = QTouchEvent::TouchPoint;
+inline QList<TouchPointType> touchPointsOf(const QTouchEvent* event) {
+    return event->touchPoints();
+}
+inline QPoint touchGlobalPos(const TouchPointType& point) {
+    return point.globalPos();
+}
+#endif
 }  // namespace
 
 bool AiChatPanel::handleTouchEvent(QEvent* event) {
     if (!m_msgScroll || !m_kineticTimer) return false;
+
+    // Qt on Android usually delivers QTouchEvent and never synthesizes a mouse
+    // press for it, so the touch stream is handled first — the mouse branch
+    // below is only a fallback for devices that do synthesize.
+    if (event->type() == QEvent::TouchBegin
+        || event->type() == QEvent::TouchUpdate
+        || event->type() == QEvent::TouchEnd) {
+        auto* touch = static_cast<QTouchEvent*>(event);
+        const QList<TouchPointType> points = touchPointsOf(touch);
+        if (points.isEmpty()) return false;
+        if (points.size() > 1) {  // pinch / two-finger: not a scroll
+            if (m_touchActive) endTouchScroll();
+            return false;
+        }
+
+        if (event->type() == QEvent::TouchBegin) {
+            m_kineticTimer->stop();
+            beginTouchScroll(touchGlobalPos(points.first()));
+            return false;  // let the press through: taps still need to land
+        }
+        if (!m_touchActive) return false;
+
+        if (event->type() == QEvent::TouchUpdate) {
+            if (!m_touchMoved) {
+                const QPoint delta = touchGlobalPos(points.first()) - m_touchPress;
+                if (delta.manhattanLength() < 8) return false;  // tap tolerance
+                m_touchMoved = true;
+            }
+            updateTouchScroll(touchGlobalPos(points.first()));
+            event->accept();
+            return true;
+        }
+
+        const bool moved = m_touchMoved;
+        endTouchScroll();
+        return moved;
+    }
 
     switch (event->type()) {
     case QEvent::MouseButtonPress: {
