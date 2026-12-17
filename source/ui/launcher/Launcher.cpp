@@ -1031,6 +1031,8 @@ void Launcher::showNotebookContextMenu(const QString& bundlePath, const QPoint& 
                 const bool inside = group.bundlePaths.contains(bundlePath);
                 
                 // Checked groups show a check mark; clicking toggles membership.
+                // Unchecking the last group returns the notebook to the
+                // built-in "Ungrouped" section.
                 const QString label = inside
                     ? QString("✓  %1").arg(group.name)
                     : QString("     %1").arg(group.name);
@@ -1225,6 +1227,12 @@ void Launcher::showFolderContextMenu(const QString& folderName, const QPoint& gl
 
 void Launcher::showGroupContextMenu(const QString& groupId, const QPoint& globalPos)
 {
+    // The Ungrouped group is a computed bucket - it cannot be renamed,
+    // deleted, or have notebooks added to it.
+    if (NotebookLibrary::isUngroupedId(groupId)) {
+        return;
+    }
+    
     NotebookLibrary* lib = NotebookLibrary::instance();
     const NotebookGroup group = lib->groupById(groupId);
     if (!group.isValid()) {
@@ -1261,6 +1269,12 @@ void Launcher::showGroupContextMenu(const QString& groupId, const QPoint& global
 
 void Launcher::addNotebooksToGroup(const QString& groupId)
 {
+    // The Ungrouped group is a computed bucket - notebooks are never added
+    // to it directly; they land there by not being in any other group.
+    if (NotebookLibrary::isUngroupedId(groupId)) {
+        return;
+    }
+    
     if (GroupPickerDialog::editGroupMembers(groupId, this, isDarkMode())) {
         // Refresh the groups view so the new members show up immediately.
         m_groupsView->reload();

@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QFileInfo>
+#include <QSet>
 #include <algorithm>
 
 // Static singleton instance
@@ -478,9 +479,38 @@ void NotebookLibrary::reorderStarredFolder(const QString& name, int newIndex)
 
 // === Groups ===
 
+// The reserved id of the built-in "Ungrouped" group. It is not a valid
+// generated group id ("g<timestamp>..."), so it can never collide with a
+// real group.
+const QString NotebookLibrary::UNGROUPED_GROUP_ID = QStringLiteral("__ungrouped__");
+
+bool NotebookLibrary::isUngroupedId(const QString& groupId)
+{
+    return groupId == UNGROUPED_GROUP_ID;
+}
+
 QList<NotebookGroup> NotebookLibrary::groups() const
 {
     return m_groups;
+}
+
+QList<NotebookInfo> NotebookLibrary::ungroupedNotebooks() const
+{
+    // Collect the paths that are claimed by at least one real group.
+    QSet<QString> grouped;
+    for (const NotebookGroup& group : m_groups) {
+        for (const QString& path : group.bundlePaths) {
+            grouped.insert(path);
+        }
+    }
+    
+    QList<NotebookInfo> result;
+    for (const NotebookInfo& info : recentNotebooks()) {
+        if (!grouped.contains(info.bundlePath)) {
+            result.append(info);
+        }
+    }
+    return result;
 }
 
 NotebookGroup NotebookLibrary::groupById(const QString& groupId) const

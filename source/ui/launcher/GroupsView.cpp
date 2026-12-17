@@ -176,8 +176,8 @@ void GroupsView::setupUi()
     m_emptyLabel->setObjectName("EmptyLabel");
     m_emptyLabel->setAlignment(Qt::AlignCenter);
     m_emptyLabel->setWordWrap(true);
-    m_emptyLabel->setText(tr("No groups yet.\n\nTap \"+ New Group\" to create your first group,\n"
-                             "then use the ＋ button on a group to add notebooks to it."));
+    m_emptyLabel->setText(tr("No groups yet.\n\nTap \"+ New Group\" to create your first group.\n"
+                             "Notebooks you have not filed yet stay in \"Ungrouped\"."));
     
     QFont font = m_emptyLabel->font();
     font.setPointSize(12);
@@ -267,13 +267,16 @@ void GroupsView::updateEmptyState()
 {
     const NotebookLibrary* lib = NotebookLibrary::instance();
     const QList<NotebookGroup> groups = lib->groups();
+    const int ungroupedCount = lib->ungroupedNotebooks().size();
     
-    const bool hasGroups = !groups.isEmpty();
-    m_listView->setVisible(hasGroups);
-    m_emptyLabel->setVisible(!hasGroups);
+    // The list is worth showing when there is at least one group or at least
+    // one notebook waiting to be filed.
+    const bool hasContent = !groups.isEmpty() || ungroupedCount > 0;
+    m_listView->setVisible(hasContent);
+    m_emptyLabel->setVisible(!hasContent);
     
     // Summary line: "N groups · M notebooks"
-    if (hasGroups) {
+    if (hasContent) {
         int totalMembers = 0;
         for (const NotebookGroup& group : groups) {
             totalMembers += group.bundlePaths.size();

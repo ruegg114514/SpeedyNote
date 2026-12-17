@@ -461,10 +461,11 @@
   <h4><span></span>演示步骤</h4>
   <ol>
     <li>启动即停在 <b>组</b> 页（左栏第 4 个按钮）</li>
+    <li>最上面是 <b>未分组</b> —— 还没进任何组的笔记本</li>
     <li>点组标题右边的 <kbd>＋</kbd> → 勾选笔记本加进组</li>
     <li>点笔记本卡片的 <kbd>⋯</kbd> → <b>添加到组</b> 子菜单</li>
     <li>子菜单里 <kbd>＋ 新建组…</kbd> 可以边建边加</li>
-    <li>点 <kbd>新建组</kbd> 按钮创建一个空组</li>
+    <li>取消勾选最后一个组 → 笔记本回到「未分组」</li>
   </ol>
 </div>
 
@@ -535,35 +536,65 @@
       '</div>';
   }
 
+  // 没有进入任何分组的笔记本
+  function ungroupedNotebooks() {
+    const grouped = new Set();
+    state.groups.forEach(g => g.notebooks.forEach(id => grouped.add(id)));
+    return state.notebooks.filter(n => !grouped.has(n.id));
+  }
+
+  function groupSectionHTML(g, items, opts) {
+    opts = opts || {};
+    const body = items.length
+      ? items.map(cardHTML).join('')
+      : '<div style="width:100%;padding:14px 2px;color:#999;font-size:12.5px">' +
+        '这个组还是空的 —— 点上面的 ＋ 把笔记本加进来</div>';
+    const icon = opts.ungrouped
+      ? '<svg viewBox="0 0 24 24"><path d="M4 9h16v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19Z"/><path d="M3 5.5h18"/></svg>'
+      : '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.4h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+    // 未分组是「算出来」的桶，没有 ＋ 和 ⋮ 可点
+    const actions = opts.ungrouped
+      ? ''
+      : '<button class="icon-btn" data-add="' + g.id + '" title="把笔记本加进这个组">＋</button>' +
+        '<button class="icon-btn" data-gmenu="' + g.id + '" title="组菜单">⋯</button>';
+    return '' +
+      '<div class="group' + (g.collapsed ? ' collapsed' : '') + '" data-group="' + g.id + '">' +
+        '<div class="group-head">' +
+          '<button class="chev" data-toggle="' + g.id + '" title="折叠/展开">▼</button>' +
+          '<span class="ficon">' + icon + '</span>' +
+          '<span class="gname">' + esc(g.name) + '</span>' +
+          '<span class="gcount">' + items.length + ' 个笔记本</span>' +
+          '<span class="spacer"></span>' + actions +
+        '</div>' +
+        '<div class="group-body">' + body + '</div>' +
+      '</div>';
+  }
+
   function renderGroups() {
     const wrap = $('#groupScroll');
-    if (!state.groups.length) {
+    const loose = ungroupedNotebooks();
+    const hasAny = state.groups.length > 0 || loose.length > 0;
+
+    if (!hasAny) {
       wrap.innerHTML =
         '<div class="empty"><span class="big">▦</span>' +
         '还没有组<br><span class="sub">点右上角「＋ 新建组」创建第一个组</span></div>';
     } else {
-      wrap.innerHTML = state.groups.map(g => {
+      let html = '';
+
+      // 「未分组」永远排在最前面
+      if (loose.length) {
+        html += groupSectionHTML(
+          { id: '__ungrouped__', name: '未分组', collapsed: false },
+          loose, { ungrouped: true });
+      }
+
+      html += state.groups.map(g => {
         const items = g.notebooks.map(id => nbById(id)).filter(Boolean);
-        const body = items.length
-          ? items.map(cardHTML).join('')
-          : '<div style="width:100%;padding:14px 2px;color:#999;font-size:12.5px">' +
-            '这个组还是空的 —— 点上面的 ＋ 把笔记本加进来</div>';
-        return '' +
-          '<div class="group' + (g.collapsed ? ' collapsed' : '') + '" data-group="' + g.id + '">' +
-            '<div class="group-head">' +
-              '<button class="chev" data-toggle="' + g.id + '" title="折叠/展开">▼</button>' +
-              '<span class="ficon">' +
-                '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.4h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>' +
-              '</span>' +
-              '<span class="gname">' + esc(g.name) + '</span>' +
-              '<span class="gcount">' + items.length + ' 个笔记本</span>' +
-              '<span class="spacer"></span>' +
-              '<button class="icon-btn" data-add="' + g.id + '" title="把笔记本加进这个组">＋</button>' +
-              '<button class="icon-btn" data-gmenu="' + g.id + '" title="组菜单">⋯</button>' +
-            '</div>' +
-            '<div class="group-body">' + body + '</div>' +
-          '</div>';
+        return groupSectionHTML(g, items);
       }).join('');
+
+      wrap.innerHTML = html;
     }
 
     // 概览文字
@@ -862,9 +893,10 @@
     const list = state.notebooks.filter(n => !q || n.name.toLowerCase().includes(q));
     $('#pickList').innerHTML = list.length ? list.map(n => {
       const gs = groupsOf(n.id);
+      // 不在任何组里的笔记本显示为「未分组」
       const grp = gs.length
         ? '<span class="grp">已加入：' + esc(gs.map(g => g.name).join('、')) + '</span>'
-        : '';
+        : '<span class="grp">未分组</span>';
       return '<div class="pick-row' + (pickSelection.has(n.id) ? ' on' : '') + '" data-pick="' + n.id + '">' +
         '<div class="mini ' + n.type + '"></div>' +
         '<div class="meta"><div class="n">' + esc(n.name) + '</div>' +

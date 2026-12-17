@@ -2,6 +2,7 @@
 #include "GroupModel.h"
 #include "GroupHeaderDelegate.h"
 #include "NotebookCardDelegate.h"
+#include "../../core/NotebookLibrary.h"
 
 GroupListView::GroupListView(QWidget* parent)
     : KineticListView(parent)
@@ -94,6 +95,12 @@ bool GroupListView::handleGroupHeaderAction(const QModelIndex& index, const QPoi
         return false;
     }
     
+    // The Ungrouped group is a computed bucket - it has no action buttons,
+    // so a tap on it only toggles the collapse state.
+    if (NotebookLibrary::isUngroupedId(groupId)) {
+        return false;
+    }
+    
     const QRect headerRect = visualRect(index);
     
     constexpr int HIT_PADDING = 6;
@@ -157,7 +164,7 @@ void GroupListView::handleRightClick(const QModelIndex& index, const QPoint& glo
     
     if (isGroupHeader(index)) {
         const QString groupId = groupIdForIndex(index);
-        if (!groupId.isEmpty()) {
+        if (!groupId.isEmpty() && !NotebookLibrary::isUngroupedId(groupId)) {
             emit groupLongPressed(groupId, globalPos);
         }
     } else {
@@ -174,7 +181,7 @@ void GroupListView::handleLongPress(const QModelIndex& index, const QPoint& glob
     
     if (isGroupHeader(index)) {
         const QString groupId = groupIdForIndex(index);
-        if (!groupId.isEmpty()) {
+        if (!groupId.isEmpty() && !NotebookLibrary::isUngroupedId(groupId)) {
             emit groupLongPressed(groupId, globalPos);
         }
     } else {

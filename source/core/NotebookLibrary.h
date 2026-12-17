@@ -256,11 +256,38 @@ public:
     // === Groups ===
     
     /**
+     * @brief The reserved id of the built-in "Ungrouped" group.
+     *
+     * The Ungrouped group is NOT stored in the library file. It is computed
+     * on demand and always holds exactly the notebooks that do not belong to
+     * any user-created group. Its id is deliberately not a valid generated
+     * id, so it can never collide with a real group.
+     */
+    static const QString UNGROUPED_GROUP_ID;
+    
+    /**
      * @brief Get all groups, in display order.
      *
      * A notebook may belong to any number of groups.
      */
     QList<NotebookGroup> groups() const;
+    
+    /**
+     * @brief Get the notebooks that do not belong to any group.
+     *
+     * These are exactly the notebooks that the built-in "Ungrouped" group
+     * displays.
+     *
+     * @return The ungrouped notebooks, most recently accessed first.
+     */
+    QList<NotebookInfo> ungroupedNotebooks() const;
+    
+    /**
+     * @brief Check whether a group id refers to the built-in Ungrouped group.
+     * @param groupId The group id to test.
+     * @return True if this is the Ungrouped pseudo-group.
+     */
+    static bool isUngroupedId(const QString& groupId);
     
     /**
      * @brief Find a group by its id.

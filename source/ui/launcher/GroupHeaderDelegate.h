@@ -63,6 +63,7 @@ public:
         GroupNameRole,                     // QString: group display name
         IsCollapsedRole,                   // bool: whether group is collapsed
         GroupMemberCountRole,              // int: number of notebooks in group
+        IsUngroupedRole,                   // bool: the built-in Ungrouped group
     };
 
 private:
@@ -87,6 +88,14 @@ private:
      * @brief Draw the three vertical dots of the menu button.
      */
     void drawMenuButton(QPainter* painter, const QRect& buttonRect) const;
+    
+    /**
+     * @brief Draw the "unfiled"/inbox glyph used by the Ungrouped group.
+     *
+     * The Ungrouped group is a computed bucket rather than a real folder, so
+     * it gets its own mark instead of the folder tab.
+     */
+    void drawUngroupedGlyph(QPainter* painter, const QRect& glyphRect) const;
     
     bool m_darkMode = false;
     

@@ -66,18 +66,24 @@ void GroupHeaderDelegate::paintGroupHeader(QPainter* painter, const QRect& rect,
     QRect chevronRect(rect.left() + CHEVRON_X, rect.top(), CHEVRON_WIDTH, rect.height());
     painter->drawText(chevronRect, Qt::AlignVCenter | Qt::AlignLeft, chevron);
     
-    // === Folder glyph ===
+    // === Group glyph ===
+    const bool isUngrouped = index.data(IsUngroupedRole).toBool();
+    
     QRect folderRect(rect.left() + FOLDER_ICON_X, 
                      rect.top() + (rect.height() - FOLDER_ICON_SIZE) / 2,
                      FOLDER_ICON_SIZE, FOLDER_ICON_SIZE);
     
-    painter->setPen(Qt::NoPen);
-    painter->setBrush(ThemeColors::chevron(m_darkMode));
-    // Folder body
-    painter->drawRoundedRect(folderRect.adjusted(0, 4, 0, 0), 3, 3);
-    // Folder tab
-    painter->drawRoundedRect(QRect(folderRect.left(), folderRect.top(),
-                                   FOLDER_ICON_SIZE / 2, 7), 2, 2);
+    if (isUngrouped) {
+        drawUngroupedGlyph(painter, folderRect);
+    } else {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(ThemeColors::chevron(m_darkMode));
+        // Folder body
+        painter->drawRoundedRect(folderRect.adjusted(0, 4, 0, 0), 3, 3);
+        // Folder tab
+        painter->drawRoundedRect(QRect(folderRect.left(), folderRect.top(),
+                                       FOLDER_ICON_SIZE / 2, 7), 2, 2);
+    }
     
     // === Group name ===
     QString groupName = index.data(GroupNameRole).toString();
@@ -92,9 +98,11 @@ void GroupHeaderDelegate::paintGroupHeader(QPainter* painter, const QRect& rect,
     nameFont.setBold(true);
     painter->setFont(nameFont);
     
-    // Reserve room for the two trailing action buttons.
-    const QRect menuRect = menuButtonRect(rect);
-    const int nameRight = menuRect.left() - NAME_MARGIN_RIGHT;
+    // Reserve room for the two trailing action buttons. The Ungrouped group
+    // has neither, so its name may use the full width.
+    const int nameRight = isUngrouped
+        ? rect.right() - NAME_MARGIN_RIGHT
+        : menuButtonRect(rect).left() - NAME_MARGIN_RIGHT;
     
     QRect nameRect(rect.left() + NAME_X, rect.top(),
                    qMax(40, nameRight - (rect.left() + NAME_X)), rect.height());
@@ -123,12 +131,35 @@ void GroupHeaderDelegate::paintGroupHeader(QPainter* painter, const QRect& rect,
     }
     
     // === Action buttons ===
-    drawAddButton(painter, addButtonRect(rect));
-    drawMenuButton(painter, menuRect);
+    //
+    // The Ungrouped group is a computed bucket: there is nothing to add to
+    // it and nothing to rename or delete, so it gets no buttons.
+    if (!isUngrouped) {
+        drawAddButton(painter, addButtonRect(rect));
+        drawMenuButton(painter, menuButtonRect(rect));
+    }
     
     // === Bottom separator line ===
     painter->setPen(QPen(ThemeColors::folderSeparator(m_darkMode), 1));
     painter->drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom());
+}
+
+void GroupHeaderDelegate::drawUngroupedGlyph(QPainter* painter, const QRect& glyphRect) const
+{
+    // An open box: a body with a lid line across the top, reading as
+    // "not filed anywhere yet".
+    const QColor color = ThemeColors::chevron(m_darkMode);
+    
+    painter->setPen(QPen(color, 2));
+    painter->setBrush(Qt::NoBrush);
+    
+    // Body: a square open at the top.
+    QRect body = glyphRect.adjusted(1, 7, -1, -1);
+    painter->drawRoundedRect(body, 3, 3);
+    
+    // Lid: a horizontal line across the top.
+    painter->drawLine(glyphRect.left(), glyphRect.top() + 5,
+                      glyphRect.right(), glyphRect.top() + 5);
 }
 
 void GroupHeaderDelegate::drawAddButton(QPainter* painter, const QRect& buttonRect) const

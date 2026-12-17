@@ -6077,6 +6077,13 @@ The + and - buttons keep working</source>
     </message>
 </context>
 <context>
+    <name>GroupModel</name>
+    <message>
+        <source>Ungrouped</source>
+        <translation type="unfinished">未分组</translation>
+    </message>
+</context>
+<context>
     <name>GroupsView</name>
     <message>
         <source>Groups</source>
@@ -6089,6 +6096,10 @@ The + and - buttons keep working</source>
     <message>
         <source>No groups yet.\n\nTap \"+ New Group\" to create your first group,\nthen use the ＋ button on a group to add notebooks to it.</source>
         <translation type="unfinished">还没有组。\n\n点「+ 新建组」创建第一个组，\n然后用组上的 ＋ 按钮把笔记本加进来。</translation>
+    </message>
+    <message>
+        <source>No groups yet.\n\nTap \"+ New Group\" to create your first group.\nNotebooks you have not filed yet stay in \"Ungrouped\".</source>
+        <translation type="unfinished">还没有组。\n\n点「+ 新建组」创建第一个组。\n还没归类的笔记本会留在「未分组」里。</translation>
     </message>
     <message>
         <source>%1 groups · %2 notebooks</source>
@@ -6163,6 +6174,10 @@ The + and - buttons keep working</source>
     <message>
         <source>In: %1</source>
         <translation type="unfinished">已加入：%1</translation>
+    </message>
+    <message>
+        <source>Ungrouped</source>
+        <translation type="unfinished">未分组</translation>
     </message>
     <message>
         <source>New Group</source>

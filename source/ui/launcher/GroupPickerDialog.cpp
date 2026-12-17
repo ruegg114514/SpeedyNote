@@ -294,13 +294,17 @@ QListWidgetItem* GroupPickerDialog::createNotebookRow(const NotebookInfo& info)
         details << tr("Starred");
     }
     
-    // Which groups this notebook already belongs to
+    // Which groups this notebook already belongs to. A notebook in no group
+    // lives in the built-in "Ungrouped" section.
     const QStringList groupNames = [&]() {
         QStringList names;
         for (const NotebookGroup& group : lib->groups()) {
             if (group.bundlePaths.contains(info.bundlePath)) {
                 names << group.name;
             }
+        }
+        if (names.isEmpty()) {
+            names << tr("Ungrouped");
         }
         return names;
     }();

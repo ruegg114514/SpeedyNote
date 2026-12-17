@@ -70,6 +70,7 @@ public:
         GroupNameRole,
         IsCollapsedRole,
         GroupMemberCountRole,
+        IsUngroupedRole,        // bool: this is the built-in Ungrouped group
     };
     
     explicit GroupModel(QObject* parent = nullptr);
@@ -190,6 +191,8 @@ private:
         ItemType type;
         QString groupId;       // For GroupHeaderItem
         QString groupName;     // For GroupHeaderItem
+        int memberCount = 0;   // For GroupHeaderItem
+        bool isUngrouped = false;  // For GroupHeaderItem
         NotebookInfo notebook; // For NotebookCardItem
     };
     

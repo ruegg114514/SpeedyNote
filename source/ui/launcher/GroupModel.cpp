@@ -118,9 +118,12 @@ QVariant GroupModel::data(const QModelIndex& index, int role) const
             
         case GroupMemberCountRole:
             if (item.type == GroupHeaderItem) {
-                return NotebookLibrary::instance()->groupById(item.groupId).bundlePaths.size();
+                return item.memberCount;
             }
             return 0;
+            
+        case IsUngroupedRole:
+            return item.type == GroupHeaderItem && item.isUngrouped;
             
         default:
             return QVariant();
@@ -149,6 +152,7 @@ QHash<int, QByteArray> GroupModel::roleNames() const
     roles[GroupNameRole] = "groupName";
     roles[IsCollapsedRole] = "isCollapsed";
     roles[GroupMemberCountRole] = "groupMemberCount";
+    roles[IsUngroupedRole] = "isUngrouped";
     
     return roles;
 }
@@ -278,12 +282,41 @@ void GroupModel::buildDisplayList()
         byPath.insert(info.bundlePath, info);
     }
     
+    // === The built-in "Ungrouped" section ===
+    //
+    // It always comes first and holds exactly the notebooks that do not
+    // belong to any real group. It is computed, never stored, so it stays
+    // correct as groups are created, renamed and deleted.
+    const QList<NotebookInfo> ungrouped = lib->ungroupedNotebooks();
+    
+    if (!ungrouped.isEmpty()) {
+        DisplayItem header;
+        header.type = GroupHeaderItem;
+        header.groupId = NotebookLibrary::UNGROUPED_GROUP_ID;
+        header.groupName = tr("Ungrouped");
+        header.memberCount = static_cast<int>(ungrouped.size());
+        header.isUngrouped = true;
+        m_displayList.append(header);
+        
+        if (!m_collapsedGroups.value(header.groupId, false)) {
+            for (const NotebookInfo& info : ungrouped) {
+                DisplayItem item;
+                item.type = NotebookCardItem;
+                item.groupId = header.groupId;
+                item.notebook = info;
+                m_displayList.append(item);
+            }
+        }
+    }
+    
+    // === The user-created groups ===
     for (const NotebookGroup& group : groups) {
         // Add group header
         DisplayItem header;
         header.type = GroupHeaderItem;
         header.groupId = group.id;
         header.groupName = group.name;
+        header.memberCount = static_cast<int>(group.bundlePaths.size());
         m_displayList.append(header);
         
         // Add notebooks only if the group is NOT collapsed
@@ -317,7 +350,16 @@ QString GroupModel::computeContentSignature() const
     const QList<NotebookGroup> groups = lib->groups();
     
     QStringList parts;
-    parts.reserve(groups.size());
+    parts.reserve(groups.size() + 1);
+    
+    // The Ungrouped section changes whenever a notebook joins or leaves a
+    // group, so its membership has to be part of the signature.
+    QStringList ungroupedPaths;
+    for (const NotebookInfo& info : lib->ungroupedNotebooks()) {
+        ungroupedPaths << info.bundlePath;
+    }
+    ungroupedPaths.sort();
+    parts << NotebookLibrary::UNGROUPED_GROUP_ID + "|" + ungroupedPaths.join(",");
     
     for (const NotebookGroup& group : groups) {
         QStringList paths = group.bundlePaths;
