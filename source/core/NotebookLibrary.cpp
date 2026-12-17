@@ -549,7 +549,7 @@ QStringList NotebookLibrary::groupIdsForNotebook(const QString& bundlePath) cons
     return ids;
 }
 
-QString NotebookLibrary::createGroup(const QString& name)
+QString NotebookLibrary::createGroup(const QString& name, const QString& reservedName)
 {
     const QString trimmed = name.trimmed();
     if (trimmed.isEmpty()) {
@@ -559,6 +559,13 @@ QString NotebookLibrary::createGroup(const QString& name)
     
     if (!groupByName(trimmed).id.isEmpty()) {
         qWarning() << "NotebookLibrary: Group" << trimmed << "already exists";
+        return QString();
+    }
+    
+    // The caller reserves a name for the computed Ungrouped section; a group
+    // taking it would be indistinguishable from that section on screen.
+    if (!reservedName.isEmpty() && trimmed == reservedName) {
+        qWarning() << "NotebookLibrary: Group name" << trimmed << "is reserved";
         return QString();
     }
     
@@ -1048,6 +1055,15 @@ void NotebookLibrary::load()
         
         if (groupId.isEmpty() || groupName.isEmpty()) {
             continue;  // Skip malformed entries
+        }
+        
+        // The Ungrouped id is reserved for the computed pseudo-group. A
+        // hand-edited file must not be able to smuggle in a second group
+        // with that id, or the view would show two "Ungrouped" sections.
+        if (isUngroupedId(groupId)) {
+            qWarning() << "NotebookLibrary: Skipping group with reserved id"
+                       << groupName;
+            continue;
         }
         
         // Guard against a hand-edited file with duplicate ids or names.

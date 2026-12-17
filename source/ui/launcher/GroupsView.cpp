@@ -327,10 +327,17 @@ void GroupsView::onCreateGroupClicked()
         return;
     }
     
-    const QString groupId = NotebookLibrary::instance()->createGroup(trimmed);
+    const QString groupId = NotebookLibrary::instance()->createGroup(
+        trimmed, GroupModel::ungroupedName());
     if (groupId.isEmpty()) {
+        // The name was either taken already or reserved for the Ungrouped
+        // section - say which, so the user knows what to change.
+        const bool reserved = trimmed == GroupModel::ungroupedName();
         QMessageBox::warning(this, tr("New Group"),
-                             tr("A group named \"%1\" already exists.").arg(trimmed));
+                             reserved
+                                 ? tr("\"%1\" is reserved for the Ungrouped section. "
+                                     "Please choose another name.").arg(trimmed)
+                                 : tr("A group named \"%1\" already exists.").arg(trimmed));
         return;
     }
     

@@ -2446,6 +2446,10 @@ This helps prevent accidental palm touches while writing. Only affects Y-Axis On
         <translation type="unfinished">已存在名为「%1」的组。</translation>
     </message>
     <message>
+        <source>\"%1\" is reserved for the Ungrouped section. Please choose another name.</source>
+        <translation type="unfinished">「%1」是「未分组」专用的名字，请换一个。</translation>
+    </message>
+    <message>
         <source>Add Notebooks...</source>
         <translation type="unfinished">添加笔记本…</translation>
     </message>
@@ -6117,6 +6121,10 @@ The + and - buttons keep working</source>
         <source>A group named \"%1\" already exists.</source>
         <translation type="unfinished">已存在名为「%1」的组。</translation>
     </message>
+    <message>
+        <source>\"%1\" is reserved for the Ungrouped section. Please choose another name.</source>
+        <translation type="unfinished">「%1」是「未分组」专用的名字，请换一个。</translation>
+    </message>
 </context>
 <context>
     <name>GroupHeaderDelegate</name>
@@ -6198,6 +6206,10 @@ The + and - buttons keep working</source>
     <message>
         <source>A group named \"%1\" already exists.</source>
         <translation type="unfinished">已存在名为「%1」的组。</translation>
+    </message>
+    <message>
+        <source>\"%1\" is reserved for the Ungrouped section. Please choose another name.</source>
+        <translation type="unfinished">「%1」是「未分组」专用的名字，请换一个。</translation>
     </message>
 </context>
 </TS>

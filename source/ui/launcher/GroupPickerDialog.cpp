@@ -1,4 +1,5 @@
 #include "GroupPickerDialog.h"
+#include "GroupModel.h"
 #include "../ThemeColors.h"
 #include "../../core/NotebookLibrary.h"
 
@@ -512,10 +513,17 @@ void GroupPickerDialog::onCreateGroupClicked()
         return;
     }
     
-    const QString groupId = NotebookLibrary::instance()->createGroup(name.trimmed());
+    const QString groupId = NotebookLibrary::instance()->createGroup(
+        name.trimmed(), GroupModel::ungroupedName());
     if (groupId.isEmpty()) {
+        // The name was either taken already or reserved for the Ungrouped
+        // section - say which, so the user knows what to change.
+        const bool reserved = name.trimmed() == GroupModel::ungroupedName();
         QMessageBox::warning(this, tr("New Group"),
-                             tr("A group named \"%1\" already exists.").arg(name.trimmed()));
+                             reserved
+                                 ? tr("\"%1\" is reserved for the Ungrouped section. "
+                                     "Please choose another name.").arg(name.trimmed())
+                                 : tr("A group named \"%1\" already exists.").arg(name.trimmed()));
         return;
     }
     

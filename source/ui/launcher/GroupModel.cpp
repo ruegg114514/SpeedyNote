@@ -268,6 +268,11 @@ NotebookInfo GroupModel::notebookAt(const QModelIndex& index) const
     return NotebookInfo();
 }
 
+QString GroupModel::ungroupedName()
+{
+    return tr("Ungrouped");
+}
+
 void GroupModel::buildDisplayList()
 {
     m_displayList.clear();
@@ -293,7 +298,7 @@ void GroupModel::buildDisplayList()
         DisplayItem header;
         header.type = GroupHeaderItem;
         header.groupId = NotebookLibrary::UNGROUPED_GROUP_ID;
-        header.groupName = tr("Ungrouped");
+        header.groupName = ungroupedName();
         header.memberCount = static_cast<int>(ungrouped.size());
         header.isUngrouped = true;
         m_displayList.append(header);

@@ -133,6 +133,17 @@ public:
     QString groupIdAt(const QModelIndex& index) const;
     
     /**
+     * @brief Get the display name of the built-in "Ungrouped" group.
+     *
+     * Lives here because the name is translated in the model's context.
+     * NotebookLibrary uses it to keep a user-created group from taking a
+     * name that would be indistinguishable from the Ungrouped section.
+     *
+     * @return The localized display name.
+     */
+    static QString ungroupedName();
+    
+    /**
      * @brief Find the row index of a group header.
      * @param groupId The group id to find.
      * @return The row index, or -1 if not found.

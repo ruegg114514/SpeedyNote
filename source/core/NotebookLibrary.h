@@ -321,10 +321,14 @@ public:
     /**
      * @brief Create a new group.
      * @param name The group name. Must be unique and non-empty.
+     * @param reservedName An additional name that must stay free for the
+     *        caller (the launcher passes the localized "Ungrouped" name so
+     *        a user-created group cannot be confused with the computed
+     *        Ungrouped section).
      * @return The id of the new group, or an empty string if the name was
      *         rejected (empty or duplicate).
      */
-    QString createGroup(const QString& name);
+    QString createGroup(const QString& name, const QString& reservedName = QString());
     
     /**
      * @brief Rename a group.
