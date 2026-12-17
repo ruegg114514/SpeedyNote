@@ -34,7 +34,7 @@ Launcher {
    Content Views
    ========================================================================== */
 
-#TimelineView, #StarredViewWidget, #SearchViewWidget {
+#TimelineView, #StarredViewWidget, #SearchViewWidget, #GroupsViewWidget {
     background: #fafafa;
 }
 
@@ -159,6 +159,17 @@ Launcher {
 }
 
 #SearchListView::item {
+    background: transparent;
+    border: none;
+}
+
+/* Groups list view (Model/View virtualized) */
+#GroupsListView {
+    background: transparent;
+    border: none;
+}
+
+#GroupsListView::item {
     background: transparent;
     border: none;
 }

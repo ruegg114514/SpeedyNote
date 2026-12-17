@@ -2418,6 +2418,54 @@ This helps prevent accidental palm touches while writing. Only affects Y-Axis On
         <translation type="unfinished">搜索</translation>
     </message>
     <message>
+        <source>Groups</source>
+        <translation type="unfinished">组</translation>
+    </message>
+    <message>
+        <source>Add to Group</source>
+        <translation type="unfinished">添加到组</translation>
+    </message>
+    <message>
+        <source>No groups yet</source>
+        <translation type="unfinished">还没有组</translation>
+    </message>
+    <message>
+        <source>+ New Group...</source>
+        <translation type="unfinished">+ 新建组…</translation>
+    </message>
+    <message>
+        <source>New Group</source>
+        <translation type="unfinished">新建组</translation>
+    </message>
+    <message>
+        <source>Group name:</source>
+        <translation type="unfinished">组名称：</translation>
+    </message>
+    <message>
+        <source>A group named \"%1\" already exists.</source>
+        <translation type="unfinished">已存在名为「%1」的组。</translation>
+    </message>
+    <message>
+        <source>Add Notebooks...</source>
+        <translation type="unfinished">添加笔记本…</translation>
+    </message>
+    <message>
+        <source>Rename Group</source>
+        <translation type="unfinished">重命名组</translation>
+    </message>
+    <message>
+        <source>New name:</source>
+        <translation type="unfinished">新名称：</translation>
+    </message>
+    <message>
+        <source>Delete Group</source>
+        <translation type="unfinished">删除组</translation>
+    </message>
+    <message>
+        <source>Delete group \"%1\"?\n\nNotebooks in this group will not be deleted.</source>
+        <translation type="unfinished">删除组「%1」？\n\n组里的笔记本不会被删除。</translation>
+    </message>
+    <message>
         <location filename="../../source/ui/launcher/Launcher.cpp" line="968"/>
         <location filename="../../source/ui/launcher/Launcher.cpp" line="995"/>
         <location filename="../../source/ui/launcher/Launcher.cpp" line="1582"/>
@@ -6026,6 +6074,107 @@ The + and - buttons keep working</source>
     <message>
         <source>Missing image</source>
         <translation type="unfinished">图片缺失</translation>
+    </message>
+</context>
+<context>
+    <name>GroupsView</name>
+    <message>
+        <source>Groups</source>
+        <translation type="unfinished">组</translation>
+    </message>
+    <message>
+        <source>+ New Group</source>
+        <translation type="unfinished">+ 新建组</translation>
+    </message>
+    <message>
+        <source>No groups yet.\n\nTap \"+ New Group\" to create your first group,\nthen use the ＋ button on a group to add notebooks to it.</source>
+        <translation type="unfinished">还没有组。\n\n点「+ 新建组」创建第一个组，\n然后用组上的 ＋ 按钮把笔记本加进来。</translation>
+    </message>
+    <message>
+        <source>%1 groups · %2 notebooks</source>
+        <translation type="unfinished">%1 个组 · %2 个笔记本</translation>
+    </message>
+    <message>
+        <source>New Group</source>
+        <translation type="unfinished">新建组</translation>
+    </message>
+    <message>
+        <source>Group name:</source>
+        <translation type="unfinished">组名称：</translation>
+    </message>
+    <message>
+        <source>A group named \"%1\" already exists.</source>
+        <translation type="unfinished">已存在名为「%1」的组。</translation>
+    </message>
+</context>
+<context>
+    <name>GroupHeaderDelegate</name>
+    <message>
+        <source>%1 notebooks</source>
+        <translation type="unfinished">%1 个笔记本</translation>
+    </message>
+</context>
+<context>
+    <name>GroupPickerDialog</name>
+    <message>
+        <source>Add to Group</source>
+        <translation type="unfinished">添加到组</translation>
+    </message>
+    <message>
+        <source>Add to \"%1\"</source>
+        <translation type="unfinished">添加到「%1」</translation>
+    </message>
+    <message>
+        <source>Search notebooks...</source>
+        <translation type="unfinished">搜索笔记本…</translation>
+    </message>
+    <message>
+        <source>+ New Group</source>
+        <translation type="unfinished">+ 新建组</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation type="unfinished">取消</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation type="unfinished">确定</translation>
+    </message>
+    <message>
+        <source>No notebooks yet.</source>
+        <translation type="unfinished">还没有笔记本。</translation>
+    </message>
+    <message>
+        <source>PDF</source>
+        <translation type="unfinished">PDF</translation>
+    </message>
+    <message>
+        <source>Edgeless</source>
+        <translation type="unfinished">无限画布</translation>
+    </message>
+    <message>
+        <source>Paged</source>
+        <translation type="unfinished">分页笔记</translation>
+    </message>
+    <message>
+        <source>Starred</source>
+        <translation type="unfinished">已收藏</translation>
+    </message>
+    <message>
+        <source>In: %1</source>
+        <translation type="unfinished">已加入：%1</translation>
+    </message>
+    <message>
+        <source>New Group</source>
+        <translation type="unfinished">新建组</translation>
+    </message>
+    <message>
+        <source>Group name:</source>
+        <translation type="unfinished">组名称：</translation>
+    </message>
+    <message>
+        <source>A group named \"%1\" already exists.</source>
+        <translation type="unfinished">已存在名为「%1」的组。</translation>
     </message>
 </context>
 </TS>

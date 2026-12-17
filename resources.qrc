@@ -42,6 +42,8 @@
     <file>resources/icons/bookmark_reversed.png</file>
     <file>resources/icons/star.png</file>
     <file>resources/icons/star_reversed.png</file>
+    <file>resources/icons/groups.png</file>
+    <file>resources/icons/groups_reversed.png</file>
     <file>resources/icons/zoom.png</file>
     <file>resources/icons/zoom_reversed.png</file>
     <file>resources/icons/thickness.png</file>

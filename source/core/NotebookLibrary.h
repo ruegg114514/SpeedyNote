@@ -62,6 +62,27 @@ struct NotebookInfo {
 Q_DECLARE_METATYPE(NotebookInfo)
 
 /**
+ * @brief A user-defined group of notebooks.
+ *
+ * A group is a second, independent way to organize notebooks. Unlike a
+ * starred folder (which a notebook belongs to at most one of, and which only
+ * exists for starred notebooks), a notebook may belong to any number of
+ * groups, and groups are visible for every notebook regardless of its
+ * starred state.
+ *
+ * Groups live in the library file (notebook_library.json) rather than inside
+ * the .snb bundles, because they organize notebooks *across* documents.
+ */
+struct NotebookGroup {
+    QString id;                 ///< Stable unique id (survives renames)
+    QString name;               ///< Display name (unique among groups)
+    QStringList bundlePaths;    ///< Bundle paths of the notebooks in this group
+
+    bool isValid() const { return !id.isEmpty(); }
+};
+Q_DECLARE_METATYPE(NotebookGroup)
+
+/**
  * @brief Central manager for notebook metadata, recent/starred lists, and thumbnails.
  * 
  * NotebookLibrary is a singleton that:
@@ -232,6 +253,104 @@ public:
      */
     void reorderStarredFolder(const QString& name, int newIndex);
     
+    // === Groups ===
+    
+    /**
+     * @brief Get all groups, in display order.
+     *
+     * A notebook may belong to any number of groups.
+     */
+    QList<NotebookGroup> groups() const;
+    
+    /**
+     * @brief Find a group by its id.
+     * @param groupId The group id.
+     * @return The group, or an invalid group if not found.
+     */
+    NotebookGroup groupById(const QString& groupId) const;
+    
+    /**
+     * @brief Find a group by its name.
+     * @param name The group name.
+     * @return The group, or an invalid group if not found.
+     */
+    NotebookGroup groupByName(const QString& name) const;
+    
+    /**
+     * @brief Check whether a notebook belongs to a group.
+     * @param groupId The group id.
+     * @param bundlePath The notebook bundle path.
+     * @return True if the notebook is a member of the group.
+     */
+    bool isInGroup(const QString& groupId, const QString& bundlePath) const;
+    
+    /**
+     * @brief Get the ids of the groups a notebook belongs to.
+     * @param bundlePath The notebook bundle path.
+     * @return List of group ids the notebook belongs to.
+     */
+    QStringList groupIdsForNotebook(const QString& bundlePath) const;
+    
+    /**
+     * @brief Create a new group.
+     * @param name The group name. Must be unique and non-empty.
+     * @return The id of the new group, or an empty string if the name was
+     *         rejected (empty or duplicate).
+     */
+    QString createGroup(const QString& name);
+    
+    /**
+     * @brief Rename a group.
+     * @param groupId The group id.
+     * @param newName The new name. Must be unique and non-empty.
+     * @return True if the group was renamed.
+     */
+    bool renameGroup(const QString& groupId, const QString& newName);
+    
+    /**
+     * @brief Delete a group.
+     *
+     * The notebooks in the group are NOT deleted; they simply stop being
+     * members of this group.
+     *
+     * @param groupId The group id.
+     * @return True if the group existed and was deleted.
+     */
+    bool deleteGroup(const QString& groupId);
+    
+    /**
+     * @brief Replace the membership of a group.
+     *
+     * @param groupId The group id.
+     * @param bundlePaths The complete new list of member bundle paths.
+     * @return True if the group exists and its membership was updated.
+     */
+    bool setGroupMembers(const QString& groupId, const QStringList& bundlePaths);
+    
+    /**
+     * @brief Add a notebook to a group (idempotent).
+     * @param groupId The group id.
+     * @param bundlePath The notebook bundle path.
+     * @return True if the notebook is a member of the group afterwards.
+     */
+    bool addNotebookToGroup(const QString& groupId, const QString& bundlePath);
+    
+    /**
+     * @brief Remove a notebook from a group.
+     * @param groupId The group id.
+     * @param bundlePath The notebook bundle path.
+     * @return True if the notebook was a member and was removed.
+     */
+    bool removeNotebookFromGroup(const QString& groupId, const QString& bundlePath);
+    
+    /**
+     * @brief Toggle a notebook's membership of a group.
+     * @param groupId The group id.
+     * @param bundlePath The notebook bundle path.
+     * @return True if the notebook is a member of the group afterwards.
+     */
+    bool toggleNotebookInGroup(const QString& groupId, const QString& bundlePath);
+    
     // === Search ===
     
     /**
@@ -239,8 +358,7 @@ public:
      * @param query Search query string.
      * @return Matching notebooks sorted by relevance.
      */
-    QList<NotebookInfo> search(const QString& query) const;
-    
+    QList<NotebookInfo> search(const QString& query) const;    
     /**
      * @brief Search starred folders by name.
      * @param query Search query string.
@@ -310,6 +428,23 @@ private:
     const NotebookInfo* findNotebook(const QString& bundlePath) const;
     
     /**
+     * @brief Find a group by id (mutable).
+     * @return Pointer to the NotebookGroup, or nullptr if not found.
+     */
+    NotebookGroup* findGroup(const QString& groupId);
+    
+    /**
+     * @brief Find a group by id (const).
+     * @return Pointer to the NotebookGroup, or nullptr if not found.
+     */
+    const NotebookGroup* findGroup(const QString& groupId) const;
+    
+    /**
+     * @brief Generate an id that does not collide with an existing group.
+     */
+    QString generateGroupId() const;
+    
+    /**
      * @brief Schedule a debounced save operation.
      * 
      * Multiple calls within the debounce window are coalesced into one save.
@@ -326,6 +461,7 @@ private:
     QList<NotebookInfo> m_notebooks;  ///< All tracked notebooks
     QStringList m_starredFolderOrder; ///< Ordered list of starred folder names
     QStringList m_recentFolders;      ///< Recently used folders (L-008), max 5
+    QList<NotebookGroup> m_groups;    ///< User-defined groups, in display order
     QTimer m_saveTimer;               ///< Timer for debounced auto-save
     
     static constexpr int SAVE_DEBOUNCE_MS = 1000;  ///< Debounce delay for auto-save

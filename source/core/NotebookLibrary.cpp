@@ -144,6 +144,15 @@ bool NotebookLibrary::updateBundlePath(const QString& oldPath, const QString& ne
 
     notebook->bundlePath = newPath;
 
+    // Group membership is stored by path, so a renamed bundle has to be
+    // re-pointed in every group it belongs to.
+    for (NotebookGroup& group : m_groups) {
+        const qsizetype index = group.bundlePaths.indexOf(oldPath);
+        if (index >= 0) {
+            group.bundlePaths[index] = newPath;
+        }
+    }
+
     // Refresh only rename-dependent metadata. Library state that is not stored
     // in document.json (star/folder/access history) and stable document
     // identity remain attached to the existing NotebookInfo.
@@ -175,6 +184,12 @@ void NotebookLibrary::removeFromRecent(const QString& bundlePath)
     for (int i = 0; i < m_notebooks.size(); ++i) {
         if (m_notebooks[i].bundlePath == bundlePath) {
             m_notebooks.removeAt(i);
+            
+            // A deleted notebook must not linger in any group.
+            for (NotebookGroup& group : m_groups) {
+                group.bundlePaths.removeAll(bundlePath);
+            }
+            
             markDirty();
             return;
         }
@@ -461,6 +476,193 @@ void NotebookLibrary::reorderStarredFolder(const QString& name, int newIndex)
     markDirty();
 }
 
+// === Groups ===
+
+QList<NotebookGroup> NotebookLibrary::groups() const
+{
+    return m_groups;
+}
+
+NotebookGroup NotebookLibrary::groupById(const QString& groupId) const
+{
+    const NotebookGroup* group = findGroup(groupId);
+    return group ? *group : NotebookGroup();
+}
+
+NotebookGroup NotebookLibrary::groupByName(const QString& name) const
+{
+    for (const NotebookGroup& group : m_groups) {
+        if (group.name == name) {
+            return group;
+        }
+    }
+    return NotebookGroup();
+}
+
+bool NotebookLibrary::isInGroup(const QString& groupId, const QString& bundlePath) const
+{
+    const NotebookGroup* group = findGroup(groupId);
+    if (!group) {
+        return false;
+    }
+    return group->bundlePaths.contains(bundlePath);
+}
+
+QStringList NotebookLibrary::groupIdsForNotebook(const QString& bundlePath) const
+{
+    QStringList ids;
+    for (const NotebookGroup& group : m_groups) {
+        if (group.bundlePaths.contains(bundlePath)) {
+            ids.append(group.id);
+        }
+    }
+    return ids;
+}
+
+QString NotebookLibrary::createGroup(const QString& name)
+{
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        qWarning() << "NotebookLibrary: Cannot create group with empty name";
+        return QString();
+    }
+    
+    if (!groupByName(trimmed).id.isEmpty()) {
+        qWarning() << "NotebookLibrary: Group" << trimmed << "already exists";
+        return QString();
+    }
+    
+    NotebookGroup group;
+    group.id = generateGroupId();
+    group.name = trimmed;
+    m_groups.append(group);
+    
+    markDirty();
+    return group.id;
+}
+
+bool NotebookLibrary::renameGroup(const QString& groupId, const QString& newName)
+{
+    const QString trimmed = newName.trimmed();
+    if (trimmed.isEmpty()) {
+        return false;
+    }
+    
+    NotebookGroup* group = findGroup(groupId);
+    if (!group) {
+        return false;
+    }
+    
+    // The new name must not collide with a *different* group.
+    const NotebookGroup existing = groupByName(trimmed);
+    if (existing.isValid() && existing.id != groupId) {
+        qWarning() << "NotebookLibrary: Group" << trimmed << "already exists";
+        return false;
+    }
+    
+    if (group->name == trimmed) {
+        return true;  // No change
+    }
+    
+    group->name = trimmed;
+    markDirty();
+    return true;
+}
+
+bool NotebookLibrary::deleteGroup(const QString& groupId)
+{
+    // Plain loop rather than QList::indexOf(predicate) - the predicate
+    // overload only exists in Qt 6, and this file also builds under Qt 5.
+    qsizetype index = -1;
+    for (qsizetype i = 0; i < m_groups.size(); ++i) {
+        if (m_groups.at(i).id == groupId) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0) {
+        return false;
+    }
+    
+    // The notebooks themselves are untouched; they just leave this group.
+    m_groups.removeAt(index);
+    markDirty();
+    return true;
+}
+
+bool NotebookLibrary::setGroupMembers(const QString& groupId, const QStringList& bundlePaths)
+{
+    NotebookGroup* group = findGroup(groupId);
+    if (!group) {
+        return false;
+    }
+    
+    // Drop duplicates while preserving order.
+    QStringList unique;
+    for (const QString& path : bundlePaths) {
+        if (!unique.contains(path)) {
+            unique.append(path);
+        }
+    }
+    
+    if (group->bundlePaths == unique) {
+        return true;  // No change
+    }
+    
+    group->bundlePaths = unique;
+    markDirty();
+    return true;
+}
+
+bool NotebookLibrary::addNotebookToGroup(const QString& groupId, const QString& bundlePath)
+{
+    NotebookGroup* group = findGroup(groupId);
+    if (!group || bundlePath.isEmpty()) {
+        return false;
+    }
+    
+    if (!group->bundlePaths.contains(bundlePath)) {
+        group->bundlePaths.append(bundlePath);
+        markDirty();
+    }
+    return true;
+}
+
+bool NotebookLibrary::removeNotebookFromGroup(const QString& groupId, const QString& bundlePath)
+{
+    NotebookGroup* group = findGroup(groupId);
+    if (!group) {
+        return false;
+    }
+    
+    const qsizetype index = group->bundlePaths.indexOf(bundlePath);
+    if (index < 0) {
+        return false;
+    }
+    
+    group->bundlePaths.removeAt(index);
+    markDirty();
+    return true;
+}
+
+bool NotebookLibrary::toggleNotebookInGroup(const QString& groupId, const QString& bundlePath)
+{
+    NotebookGroup* group = findGroup(groupId);
+    if (!group || bundlePath.isEmpty()) {
+        return false;
+    }
+    
+    if (group->bundlePaths.contains(bundlePath)) {
+        group->bundlePaths.removeAll(bundlePath);
+        markDirty();
+        return false;
+    }
+    
+    group->bundlePaths.append(bundlePath);
+    markDirty();
+    return true;
+}
+
 // === Search ===
 
 QList<NotebookInfo> NotebookLibrary::search(const QString& query) const
@@ -688,6 +890,22 @@ void NotebookLibrary::save()
     }
     root["recentFolders"] = recentFoldersArray;
     
+    // Serialize groups. Members are stored as bundle paths; a path that no
+    // longer exists is filtered out on load.
+    QJsonArray groupsArray;
+    for (const auto& group : m_groups) {
+        QJsonObject groupObj;
+        groupObj["id"] = group.id;
+        groupObj["name"] = group.name;
+        QJsonArray membersArray;
+        for (const auto& path : group.bundlePaths) {
+            membersArray.append(path);
+        }
+        groupObj["notebooks"] = membersArray;
+        groupsArray.append(groupObj);
+    }
+    root["groups"] = groupsArray;
+    
     // Write to file
     QFile file(m_libraryFilePath);
     if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -704,6 +922,7 @@ void NotebookLibrary::load()
     m_notebooks.clear();
     m_starredFolderOrder.clear();
     m_recentFolders.clear();
+    m_groups.clear();
     
     QFile file(m_libraryFilePath);
     if (!file.exists()) {
@@ -787,6 +1006,41 @@ void NotebookLibrary::load()
         m_notebooks.append(nb);
     }
     
+    // Load groups. A group's members are stored as bundle paths; members that
+    // no longer resolve to a tracked notebook are dropped so a deleted
+    // notebook cannot linger in a group forever.
+    QJsonArray groupsArray = root["groups"].toArray();
+    for (const auto& groupVal : groupsArray) {
+        QJsonObject groupObj = groupVal.toObject();
+        
+        QString groupId = groupObj["id"].toString();
+        QString groupName = groupObj["name"].toString().trimmed();
+        
+        if (groupId.isEmpty() || groupName.isEmpty()) {
+            continue;  // Skip malformed entries
+        }
+        
+        // Guard against a hand-edited file with duplicate ids or names.
+        if (findGroup(groupId) || groupByName(groupName).isValid()) {
+            qWarning() << "NotebookLibrary: Skipping duplicate group" << groupName;
+            continue;
+        }
+        
+        NotebookGroup group;
+        group.id = groupId;
+        group.name = groupName;
+        
+        QJsonArray membersArray = groupObj["notebooks"].toArray();
+        for (const auto& memberVal : membersArray) {
+            QString path = memberVal.toString();
+            if (!path.isEmpty() && !group.bundlePaths.contains(path)) {
+                group.bundlePaths.append(path);
+            }
+        }
+        
+        m_groups.append(group);
+    }
+    
     if (staleCount > 0) {
         #ifdef SPEEDYNOTE_DEBUG
             qDebug() << "NotebookLibrary: Removed" << staleCount << "stale entries";
@@ -828,5 +1082,39 @@ const NotebookInfo* NotebookLibrary::findNotebook(const QString& bundlePath) con
         }
     }
     return nullptr;
+}
+
+NotebookGroup* NotebookLibrary::findGroup(const QString& groupId)
+{
+    for (int i = 0; i < m_groups.size(); ++i) {
+        if (m_groups[i].id == groupId) {
+            return &m_groups[i];
+        }
+    }
+    return nullptr;
+}
+
+const NotebookGroup* NotebookLibrary::findGroup(const QString& groupId) const
+{
+    for (const auto& group : m_groups) {
+        if (group.id == groupId) {
+            return &group;
+        }
+    }
+    return nullptr;
+}
+
+QString NotebookLibrary::generateGroupId() const
+{
+    // Timestamp prefix keeps ids roughly sortable; the counter suffix makes
+    // collisions impossible even when two groups are created in the same
+    // millisecond.
+    QString base = QStringLiteral("g%1").arg(QDateTime::currentMSecsSinceEpoch());
+    QString candidate = base;
+    int suffix = 1;
+    while (findGroup(candidate)) {
+        candidate = base + QStringLiteral("_%1").arg(suffix++);
+    }
+    return candidate;
 }
 

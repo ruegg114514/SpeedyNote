@@ -17,6 +17,7 @@ class TimelineDelegate;
 class TimelineListView;
 class StarredView;
 class SearchView;
+class GroupsView;
 class FloatingActionButton;
 class ExportProgressWidget;
 
@@ -121,6 +122,7 @@ private:
     void setupTimeline();
     void setupStarred();
     void setupSearch();
+    void setupGroups();
     void setupFAB();
     void applyStyle();
     void updateNavigationState();
@@ -129,6 +131,10 @@ private:
     void onTimelineItemClicked(const QModelIndex& index);
     void showNotebookContextMenu(const QString& bundlePath, const QPoint& globalPos);
     void showFolderContextMenu(const QString& folderName, const QPoint& globalPos);
+    void showGroupContextMenu(const QString& groupId, const QPoint& globalPos);
+    void addNotebooksToGroup(const QString& groupId);
+    void renameGroup(const QString& groupId);
+    void deleteGroup(const QString& groupId);
     bool deleteNotebooks(const QStringList& bundlePaths);
     void toggleNotebookStar(const QString& bundlePath);
     void renameNotebook(const QString& bundlePath);
@@ -166,6 +172,7 @@ private:
     
     // === View Management ===
     enum class View {
+        Groups,
         Timeline,
         Starred,
         Search
@@ -179,6 +186,7 @@ private:
     // Navigation sidebar
     QWidget* m_navSidebar = nullptr;
     LauncherNavButton* m_returnBtn = nullptr;
+    LauncherNavButton* m_groupsBtn = nullptr;
     LauncherNavButton* m_timelineBtn = nullptr;
     LauncherNavButton* m_starredBtn = nullptr;
     LauncherNavButton* m_searchBtn = nullptr;
@@ -201,6 +209,9 @@ private:
     // Search view
     SearchView* m_searchView = nullptr;
     
+    // Groups view
+    GroupsView* m_groupsView = nullptr;
+    
     // FAB (Floating Action Button)
     FloatingActionButton* m_fab = nullptr;
     
@@ -213,7 +224,7 @@ private:
     QPropertyAnimation* m_fadeAnimation = nullptr;
     qreal m_fadeOpacity = 1.0;
     
-    View m_currentView = View::Timeline;
+    View m_currentView = View::Groups;
 };
 
 #endif // LAUNCHER_H

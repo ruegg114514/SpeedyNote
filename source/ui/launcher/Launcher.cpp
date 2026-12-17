@@ -7,6 +7,8 @@
 #include "NotebookCardDelegate.h"
 #include "StarredView.h"
 #include "SearchView.h"
+#include "GroupsView.h"
+#include "GroupPickerDialog.h"
 #include "FloatingActionButton.h"
 #include "FolderPickerDialog.h"
 #include "../ThemeColors.h"
@@ -250,7 +252,12 @@ void Launcher::setupUi()
     m_starredView->setObjectName("StarredViewWidget");
     m_searchView = new SearchView(this);
     m_searchView->setObjectName("SearchViewWidget");
+    m_groupsView = new GroupsView(this);
+    m_groupsView->setObjectName("GroupsViewWidget");
     
+    // The Groups view is the launcher's landing page, so it sits first in
+    // the stack and is the view shown at startup.
+    m_contentStack->addWidget(m_groupsView);
     m_contentStack->addWidget(m_timelineView);
     m_contentStack->addWidget(m_starredView);
     m_contentStack->addWidget(m_searchView);
@@ -258,6 +265,7 @@ void Launcher::setupUi()
     mainLayout->addWidget(contentArea, 1); // Content area stretches
     
     // Setup view content (after views are created)
+    setupGroups();
     setupTimeline();
     setupStarred();
     setupSearch();
@@ -272,8 +280,8 @@ void Launcher::setupUi()
     m_fadeAnimation = new QPropertyAnimation(this, "fadeOpacity", this);
     m_fadeAnimation->setDuration(200);
     
-    // Set initial view
-    switchToView(View::Timeline);
+    // Set initial view - Groups is the launcher's default landing page
+    switchToView(View::Groups);
 }
 
 void Launcher::setupNavigation()
@@ -325,6 +333,13 @@ void Launcher::setupNavigation()
     m_searchBtn->setCheckable(true);
     navLayout->addWidget(m_searchBtn);
     
+    // Groups button - the fourth nav entry, and the launcher's default view
+    m_groupsBtn = new LauncherNavButton(m_navSidebar);
+    m_groupsBtn->setIconName("groups");
+    m_groupsBtn->setText(tr("Groups"));
+    m_groupsBtn->setCheckable(true);
+    navLayout->addWidget(m_groupsBtn);
+    
     // Spacer to push buttons to top
     navLayout->addStretch();
     
@@ -369,6 +384,10 @@ void Launcher::setupNavigation()
     
     connect(m_searchBtn, &LauncherNavButton::clicked, this, [this]() {
         switchToView(View::Search);
+    });
+    
+    connect(m_groupsBtn, &LauncherNavButton::clicked, this, [this]() {
+        switchToView(View::Groups);
     });
 }
 
@@ -564,6 +583,33 @@ void Launcher::setupSearch()
     });
 }
 
+void Launcher::setupGroups()
+{
+    m_groupsView->setDarkMode(isDarkMode());
+    
+    // Connect signals
+    connect(m_groupsView, &GroupsView::notebookClicked, this, [this](const QString& bundlePath) {
+        emit notebookSelected(bundlePath);
+    });
+    
+    // 3-dot menu button, right-click, or long-press shows context menu
+    connect(m_groupsView, &GroupsView::notebookMenuRequested, this,
+            [this](const QString& bundlePath, const QPoint& globalPos) {
+        showNotebookContextMenu(bundlePath, globalPos);
+    });
+    
+    // The ＋ button on a group header opens the picker
+    connect(m_groupsView, &GroupsView::groupAddRequested, this, [this](const QString& groupId) {
+        addNotebooksToGroup(groupId);
+    });
+    
+    // The ⋮ button on a group header shows the group context menu
+    connect(m_groupsView, &GroupsView::groupMenuRequested, this,
+            [this](const QString& groupId, const QPoint& globalPos) {
+        showGroupContextMenu(groupId, globalPos);
+    });
+}
+
 void Launcher::setupFAB()
 {
     // Create FAB on central widget so it overlays content
@@ -639,6 +685,9 @@ void Launcher::switchToView(View view)
     m_currentView = view;
     
     switch (view) {
+        case View::Groups:
+            m_contentStack->setCurrentWidget(m_groupsView);
+            break;
         case View::Timeline:
             m_contentStack->setCurrentWidget(m_timelineView);
             break;
@@ -657,6 +706,7 @@ void Launcher::switchToView(View view)
 void Launcher::updateNavigationState()
 {
     // Update button checked states
+    m_groupsBtn->setChecked(m_currentView == View::Groups);
     m_timelineBtn->setChecked(m_currentView == View::Timeline);
     m_starredBtn->setChecked(m_currentView == View::Starred);
     m_searchBtn->setChecked(m_currentView == View::Search);
@@ -665,6 +715,7 @@ void Launcher::updateNavigationState()
 void Launcher::setNavigationCompact(bool compact)
 {
     m_returnBtn->setCompact(compact);
+    m_groupsBtn->setCompact(compact);
     m_timelineBtn->setCompact(compact);
     m_starredBtn->setCompact(compact);
     m_searchBtn->setCompact(compact);
@@ -963,6 +1014,68 @@ void Launcher::showNotebookContextMenu(const QString& bundlePath, const QPoint& 
     
     menu.addSeparator();
     
+    // Add to Group submenu - a notebook may belong to any number of groups.
+    {
+        QMenu* groupMenu = menu.addMenu(tr("Add to Group"));
+        ThemeColors::styleMenu(groupMenu, isDarkMode());
+        
+        const QList<NotebookGroup> groups = lib->groups();
+        
+        if (groups.isEmpty()) {
+            // Nothing to add to yet - offer to create the first group.
+            QAction* noGroupsAction = groupMenu->addAction(tr("No groups yet"));
+            noGroupsAction->setEnabled(false);
+            groupMenu->addSeparator();
+        } else {
+            for (const NotebookGroup& group : groups) {
+                const bool inside = group.bundlePaths.contains(bundlePath);
+                
+                // Checked groups show a check mark; clicking toggles membership.
+                const QString label = inside
+                    ? QString("✓  %1").arg(group.name)
+                    : QString("     %1").arg(group.name);
+                    
+                QAction* groupAction = groupMenu->addAction(label);
+                connect(groupAction, &QAction::triggered, this, [this, bundlePath, groupId = group.id]() {
+                    NotebookLibrary::instance()->toggleNotebookInGroup(groupId, bundlePath);
+                    m_groupsView->reload();
+                });
+            }
+            
+            groupMenu->addSeparator();
+        }
+        
+        // New Group... - creates a group and adds this notebook to it.
+        QAction* newGroupAction = groupMenu->addAction(tr("+ New Group..."));
+        connect(newGroupAction, &QAction::triggered, this, [this, bundlePath]() {
+            bool ok;
+            const QString name = QInputDialog::getText(this, tr("New Group"),
+                                                      tr("Group name:"),
+                                                      QLineEdit::Normal, QString(), &ok);
+            if (!ok) {
+                return;
+            }
+            
+            const QString trimmed = name.trimmed();
+            if (trimmed.isEmpty()) {
+                return;
+            }
+            
+            const QString groupId = NotebookLibrary::instance()->createGroup(trimmed);
+            if (groupId.isEmpty()) {
+                QMessageBox::warning(this, tr("New Group"),
+                                     tr("A group named \"%1\" already exists.").arg(trimmed));
+                return;
+            }
+            
+            // Add the notebook that the menu was opened on.
+            NotebookLibrary::instance()->addNotebookToGroup(groupId, bundlePath);
+            m_groupsView->reload();
+        });
+    }
+    
+    menu.addSeparator();
+    
     // Move to folder submenu (only show if starred)
     if (isStarred) {
         QMenu* folderMenu = menu.addMenu(tr("Move to Folder"));
@@ -1108,6 +1221,97 @@ void Launcher::showFolderContextMenu(const QString& folderName, const QPoint& gl
     });
     
     menu.exec(globalPos);
+}
+
+void Launcher::showGroupContextMenu(const QString& groupId, const QPoint& globalPos)
+{
+    NotebookLibrary* lib = NotebookLibrary::instance();
+    const NotebookGroup group = lib->groupById(groupId);
+    if (!group.isValid()) {
+        return;
+    }
+    
+    QMenu menu(this);
+    ThemeColors::styleMenu(&menu, isDarkMode());
+    
+    // Add notebooks to this group
+    QAction* addAction = menu.addAction(tr("Add Notebooks..."));
+    connect(addAction, &QAction::triggered, this, [this, groupId]() {
+        addNotebooksToGroup(groupId);
+    });
+    
+    menu.addSeparator();
+    
+    // Rename action
+    QAction* renameAction = menu.addAction(tr("Rename"));
+    connect(renameAction, &QAction::triggered, this, [this, groupId]() {
+        renameGroup(groupId);
+    });
+    
+    menu.addSeparator();
+    
+    // Delete action - the notebooks themselves are not deleted
+    QAction* deleteAction = menu.addAction(tr("Delete Group"));
+    connect(deleteAction, &QAction::triggered, this, [this, groupId]() {
+        deleteGroup(groupId);
+    });
+    
+    menu.exec(globalPos);
+}
+
+void Launcher::addNotebooksToGroup(const QString& groupId)
+{
+    if (GroupPickerDialog::editGroupMembers(groupId, this, isDarkMode())) {
+        // Refresh the groups view so the new members show up immediately.
+        m_groupsView->reload();
+    }
+}
+
+void Launcher::renameGroup(const QString& groupId)
+{
+    NotebookLibrary* lib = NotebookLibrary::instance();
+    const NotebookGroup group = lib->groupById(groupId);
+    if (!group.isValid()) {
+        return;
+    }
+    
+    bool ok;
+    const QString newName = QInputDialog::getText(this, tr("Rename Group"),
+                                                 tr("New name:"),
+                                                 QLineEdit::Normal, group.name, &ok);
+    if (!ok || newName.trimmed().isEmpty() || newName.trimmed() == group.name) {
+        return;
+    }
+    
+    if (!lib->renameGroup(groupId, newName.trimmed())) {
+        QMessageBox::warning(this, tr("Rename Group"),
+                             tr("A group named \"%1\" already exists.").arg(newName.trimmed()));
+        return;
+    }
+    
+    m_groupsView->reload();
+}
+
+void Launcher::deleteGroup(const QString& groupId)
+{
+    NotebookLibrary* lib = NotebookLibrary::instance();
+    const NotebookGroup group = lib->groupById(groupId);
+    if (!group.isValid()) {
+        return;
+    }
+    
+    const QMessageBox::StandardButton reply = QMessageBox::question(
+        this,
+        tr("Delete Group"),
+        tr("Delete group \"%1\"?\n\nNotebooks in this group will not be deleted.").arg(group.name),
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No
+    );
+    
+    if (reply == QMessageBox::Yes) {
+        lib->deleteGroup(groupId);
+        m_groupsView->reload();
+    }
 }
 
 bool Launcher::deleteNotebooks(const QStringList& bundlePaths)

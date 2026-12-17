@@ -981,6 +981,11 @@ set(UI_SOURCES
     source/ui/launcher/FolderHeaderDelegate.cpp
     source/ui/launcher/SearchModel.cpp
     source/ui/launcher/StarredModel.cpp
+    source/ui/launcher/GroupModel.cpp
+    source/ui/launcher/GroupHeaderDelegate.cpp
+    source/ui/launcher/GroupListView.cpp
+    source/ui/launcher/GroupsView.cpp
+    source/ui/launcher/GroupPickerDialog.cpp
     source/ui/launcher/SearchListView.cpp
     source/ui/launcher/StarredListView.cpp
     source/ui/launcher/StarredView.cpp

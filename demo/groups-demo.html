@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeedyNote · 分组（组）功能 Demo</title>
+<style>
+  :root{
+    --nav-bg:#ffffff;
+    --content-bg:#fafafa;
+    --line:#e0e0e0;
+    --line-soft:#ececec;
+    --pill:#e6e6e6;
+    --pill-hover:#dcdcdc;
+    --accent:#1a73e8;
+    --accent-soft:rgba(66,133,244,.12);
+    --accent-deep:#1557b0;
+    --text:#333333;
+    --text2:#666666;
+    --muted:#999999;
+    --card-bg:#ffffff;
+    --fab:#1a73e8;
+    --shadow:rgba(0,0,0,.10);
+    --type-pdf:#b43c3c;
+    --type-paged:#3c64b4;
+    --type-edgeless:#3c8c3c;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    color:var(--text); background:#dfe3e4; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font-family:inherit; cursor:pointer; border:none; background:none; color:inherit}
+  input{font-family:inherit}
+  .hidden{display:none !important}
+
+  .app{display:flex; flex-direction:column; height:100vh; min-height:560px}
+
+  /* ===== 原生窗口标题栏（模拟截图里的窗口外框） ===== */
+  .titlebar{
+    height:36px; flex:0 0 36px; display:flex; align-items:center;
+    background:#fff; border-bottom:1px solid var(--line-soft);
+    padding:0 0 0 10px; position:relative; z-index:40;
+  }
+  .titlebar .app-ico{
+    width:16px; height:16px; border-radius:4px; margin-right:7px;
+    background:linear-gradient(135deg,#5fb8d4,#2f7f9e);
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);
+    position:relative;
+  }
+  .titlebar .app-ico::after{
+    content:""; position:absolute; inset:4px 3px auto 3px; height:2px;
+    border-radius:1px; background:rgba(255,255,255,.85);
+    box-shadow:0 4px 0 rgba(255,255,255,.55);
+  }
+  .titlebar .t{font-size:12.5px; color:#3c3c3c}
+  .titlebar .win{margin-left:auto; display:flex; gap:2px}
+  .titlebar .win span{
+    width:44px; height:36px; display:grid; place-items:center;
+    font-size:13px; color:#666;
+  }
+  .titlebar .win span:hover{background:#f0f0f0}
+  .titlebar .win .close:hover{background:#e81123; color:#fff}
+
+  .body{flex:1; display:flex; min-height:0}
+
+  /* ===== 左侧导航 ===== */
+  .nav{
+    width:180px; flex:0 0 180px; background:var(--nav-bg);
+    border-right:1px solid var(--line);
+    padding:14px 12px; display:flex; flex-direction:column; gap:8px;
+  }
+  .nav-btn{
+    display:flex; align-items:center; gap:10px; height:44px;
+    padding:0 14px; border-radius:22px; font-size:14px;
+    color:#333; background:var(--pill); transition:.15s; text-align:left;
+  }
+  .nav-btn:hover{background:var(--pill-hover)}
+  .nav-btn .ico{width:20px; height:20px; flex:0 0 20px; display:grid; place-items:center}
+  .nav-btn .ico svg{width:20px; height:20px; stroke:currentColor; fill:none;
+    stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
+  .nav-btn.on{background:var(--accent-soft); color:var(--accent); font-weight:600}
+  .nav-btn .badge{
+    margin-left:auto; font-size:11px; color:var(--muted); font-weight:400;
+  }
+  .nav-btn.on .badge{color:var(--accent)}
+
+  /* ===== 内容区 ===== */
+  .content{
+    flex:1; min-width:0; background:var(--content-bg);
+    display:flex; flex-direction:column; position:relative; overflow:hidden;
+  }
+  .view{display:none; flex-direction:column; height:100%; min-height:0}
+  .view.on{display:flex}
+
+  .view-head{
+    height:56px; flex:0 0 56px; display:flex; align-items:center; gap:10px;
+    padding:0 20px;
+  }
+  .view-head h1{font-size:18px; margin:0; font-weight:600; letter-spacing:.2px}
+  .view-head .sub{font-size:12px; color:var(--muted)}
+  .view-head .spacer{flex:1}
+  .primary-btn{
+    height:36px; padding:0 15px; border-radius:18px; font-size:13px; font-weight:600;
+    background:var(--accent); color:#fff; display:inline-flex; align-items:center; gap:6px;
+    box-shadow:0 1px 4px rgba(26,115,232,.35);
+  }
+  .primary-btn:hover{background:var(--accent-deep)}
+  .primary-btn .plus{font-size:16px; line-height:1; margin-top:-2px}
+
+  .scroll{flex:1; min-height:0; overflow-y:auto; padding:0 20px 28px}
+
+  /* ===== 分组区块 ===== */
+  .group{margin-bottom:6px}
+  .group-head{
+    display:flex; align-items:center; gap:8px; height:42px;
+    border-bottom:1px solid var(--line); margin-bottom:12px;
+  }
+  .group-head .chev{
+    width:18px; height:18px; flex:0 0 18px; display:grid; place-items:center;
+    color:#666; font-size:10px; transition:.15s;
+  }
+  .group-head .chev:hover{color:var(--accent)}
+  .group-head .ficon{width:20px; height:20px; flex:0 0 20px; color:#666}
+  .group-head .ficon svg{width:20px; height:20px; stroke:currentColor; fill:none;
+    stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
+  .group-head .gname{font-size:14.5px; font-weight:700}
+  .group-head .gcount{font-size:11.5px; color:var(--muted)}
+  .group-head .spacer{flex:1}
+  .icon-btn{
+    width:30px; height:30px; border-radius:8px; display:grid; place-items:center;
+    color:var(--text2); font-size:17px; line-height:1;
+  }
+  .icon-btn:hover{background:#eceff1; color:var(--accent)}
+  .group-body{display:flex; flex-wrap:wrap; gap:14px; padding-bottom:18px}
+  .group.collapsed .group-body{display:none}
+  .group.collapsed .chev{transform:rotate(-90deg)}
+
+  /* ===== 笔记本卡片 ===== */
+  .card{
+    width:152px; height:196px; background:var(--card-bg);
+    border:1px solid var(--line); border-radius:12px; position:relative;
+    box-shadow:0 1px 3px var(--shadow); overflow:hidden;
+    transition:box-shadow .15s, border-color .15s;
+  }
+  .card:hover{box-shadow:0 4px 12px rgba(0,0,0,.14)}
+  .card.sel{border:2px solid var(--accent); background:#eef5fe}
+  .card .thumb{
+    position:absolute; left:8px; top:8px; right:8px; height:100px;
+    border-radius:8px; overflow:hidden; background:#fbfbfb;
+    background-image:
+      linear-gradient(#e9ecee 1px, transparent 1px),
+      linear-gradient(90deg, #e9ecee 1px, transparent 1px);
+    background-size:9px 9px;
+    border:1px solid #f0f0f0;
+  }
+  .card .thumb.pdf{
+    background:#fff; border:1px solid #ececec; padding:10px 9px;
+    background-image:none;
+  }
+  .card .thumb.pdf .ln{height:3px; background:#dfe3e6; border-radius:2px; margin-bottom:5px}
+  .card .thumb.pdf .ln.w70{width:70%}
+  .card .thumb.pdf .ln.w45{width:45%}
+  .card .thumb.edgeless{
+    background-image:
+      radial-gradient(circle at 30% 35%, #dfe6ea 1.6px, transparent 1.6px),
+      radial-gradient(circle at 72% 62%, #dfe6ea 1.6px, transparent 1.6px),
+      linear-gradient(#eef1f2 1px, transparent 1px),
+      linear-gradient(90deg, #eef1f2 1px, transparent 1px);
+    background-size:auto,auto,14px 14px,14px 14px;
+  }
+  .card .star{
+    position:absolute; right:12px; top:11px; font-size:14px; color:#e6b41e;
+    text-shadow:0 1px 2px rgba(0,0,0,.15);
+  }
+  .card .cname{
+    position:absolute; left:10px; right:10px; top:114px;
+    font-size:13px; font-weight:600; color:#1f2937;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .card .cdate{position:absolute; left:10px; top:133px; font-size:11px; color:#8b9494}
+  .card .ctype{
+    position:absolute; left:10px; bottom:8px; font-size:10.5px; font-weight:600;
+  }
+  .card .ctype.pdf{color:var(--type-pdf)}
+  .card .ctype.paged{color:var(--type-paged)}
+  .card .ctype.edgeless{color:var(--type-edgeless)}
+  .card .dots{
+    position:absolute; right:6px; bottom:2px; width:26px; height:26px;
+    border-radius:8px; color:#8b9494; font-size:15px; line-height:1;
+    display:grid; place-items:center; letter-spacing:1px;
+  }
+  .card .dots:hover{background:#eceff1; color:var(--accent)}
+
+  /* ===== 空状态 ===== */
+  .empty{
+    padding:70px 24px; text-align:center; color:var(--muted); font-size:13px; line-height:2;
+  }
+  .empty .big{font-size:40px; opacity:.35; display:block; margin-bottom:10px}
+  .empty .sub{font-size:12px}
+
+  /* ===== 菜单（模拟 QMenu） ===== */
+  .menu{
+    position:fixed; z-index:60; min-width:196px; background:#fff;
+    border:1px solid var(--line); border-radius:8px; padding:4px;
+    box-shadow:0 10px 30px rgba(0,0,0,.20); display:none;
+  }
+  .menu.on{display:block}
+  .menu .item{
+    display:flex; align-items:center; gap:8px; height:32px; padding:0 12px;
+    border-radius:5px; font-size:13.5px; color:var(--text); white-space:nowrap;
+  }
+  .menu .item:hover{background:#f0f4f8}
+  .menu .item .tick{width:14px; flex:0 0 14px; color:var(--accent); font-size:12px}
+  .menu .item .car{margin-left:auto; color:#9aa3a3; font-size:10px}
+  .menu .item.danger:hover{background:#fdecec; color:#d93025}
+  .menu .sep{height:1px; background:var(--line); margin:4px 8px}
+
+  /* ===== 弹窗 ===== */
+  .overlay{
+    position:fixed; inset:0; z-index:70; background:rgba(15,23,42,.32);
+    display:none; align-items:center; justify-content:center; padding:30px;
+  }
+  .overlay.on{display:flex}
+  .dialog{
+    background:#fff; border-radius:12px; width:min(460px,92vw);
+    box-shadow:0 24px 70px rgba(0,0,0,.34); overflow:hidden;
+    display:flex; flex-direction:column; max-height:86vh;
+  }
+  .dialog .dlg-head{
+    padding:16px 18px 12px; font-size:15px; font-weight:600;
+    display:flex; align-items:center; gap:8px;
+  }
+  .dialog .dlg-head .x{margin-left:auto; color:#9aa3a3; font-size:16px; width:24px; height:24px;
+    border-radius:6px; display:grid; place-items:center}
+  .dialog .dlg-head .x:hover{background:#f0f0f0}
+  .dialog .dlg-body{padding:0 18px 6px; overflow:auto; flex:1; min-height:0}
+  .dialog .dlg-foot{
+    padding:12px 18px 16px; display:flex; gap:8px; justify-content:flex-end;
+    align-items:center;
+  }
+  .dialog .dlg-foot .spacer{flex:1}
+  .btn{
+    height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600;
+    background:#f1f3f4; color:#3c4043;
+  }
+  .btn:hover{background:#e8eaeb}
+  .btn.primary{background:var(--accent); color:#fff}
+  .btn.primary:hover{background:var(--accent-deep)}
+  .btn.link{background:none; color:var(--accent); font-weight:500; padding:0 6px}
+  .btn.link:hover{text-decoration:underline; background:none}
+
+  .field{
+    width:100%; height:36px; border:1px solid #d6dade; border-radius:8px;
+    padding:0 11px; font-size:13.5px; outline:none; color:var(--text);
+  }
+  .field:focus{border-color:var(--accent); box-shadow:0 0 0 3px rgba(26,115,232,.12)}
+
+  /* 选择器里的笔记本列表 */
+  .pick-search{margin-bottom:8px}
+  .pick-list{display:flex; flex-direction:column; gap:2px}
+  .pick-row{
+    display:flex; align-items:center; gap:10px; padding:7px 8px;
+    border-radius:8px; cursor:pointer;
+  }
+  .pick-row:hover{background:#f4f6f8}
+  .pick-row .mini{
+    width:32px; height:38px; flex:0 0 32px; border-radius:4px; border:1px solid #e6e8ea;
+    background:#fbfbfb; position:relative; overflow:hidden;
+    background-image:
+      linear-gradient(#eceff1 1px, transparent 1px),
+      linear-gradient(90deg, #eceff1 1px, transparent 1px);
+    background-size:7px 7px;
+  }
+  .pick-row .mini.pdf{
+    background:#fff; padding:6px 5px; background-image:none;
+  }
+  .pick-row .mini.pdf::after{content:""; display:block; height:3px; background:#dfe3e6;
+    border-radius:2px; box-shadow:0 6px 0 #dfe3e6, 0 12px 0 #dfe3e6}
+  .pick-row .meta{flex:1; min-width:0}
+  .pick-row .meta .n{font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .pick-row .meta .d{font-size:11px; color:var(--muted); margin-top:2px}
+  .pick-row .meta .d .grp{color:var(--accent)}
+  .check{
+    width:20px; height:20px; flex:0 0 20px; border-radius:50%;
+    border:2px solid #c6cace; display:grid; place-items:center;
+    color:#fff; font-size:11px; background:#fff;
+  }
+  .pick-row.on .check{background:var(--accent); border-color:var(--accent)}
+
+  /* ===== FAB ===== */
+  .fab{
+    position:absolute; right:24px; bottom:24px; width:56px; height:56px;
+    border-radius:50%; background:var(--fab); color:#fff; font-size:28px;
+    display:grid; place-items:center; box-shadow:0 4px 14px rgba(26,115,232,.42);
+    z-index:30; line-height:1;
+  }
+  .fab:hover{background:var(--accent-deep)}
+
+  /* ===== 提示条 ===== */
+  .toast{
+    position:fixed; left:50%; bottom:28px; transform:translate(-50%,18px); z-index:90;
+    background:rgba(15,23,42,.92); color:#fff; font-size:12.5px; padding:9px 16px;
+    border-radius:10px; opacity:0; pointer-events:none; transition:.24s; max-width:70vw;
+    text-align:center;
+  }
+  .toast.on{opacity:1; transform:translate(-50%,0)}
+
+  /* ===== 演示指引 ===== */
+  .coach{
+    position:fixed; left:196px; bottom:16px; z-index:50; width:288px;
+    background:#fff; border:1px solid var(--line); border-radius:12px; padding:11px 13px;
+    box-shadow:0 10px 30px rgba(0,0,0,.16); font-size:11.5px; color:#4b5563; line-height:1.8;
+  }
+  .coach h4{margin:0 0 5px; font-size:12px; color:#111827; display:flex; align-items:center; gap:6px}
+  .coach h4 span{width:7px; height:7px; border-radius:50%; background:var(--accent)}
+  .coach ol{margin:0; padding-left:17px}
+  .coach kbd{font-size:10.5px; background:#eef2f2; border:1px solid #dde4e4;
+    border-bottom-width:2px; border-radius:4px; padding:0 4px; font-family:inherit}
+  .coach .coach-x{position:absolute; right:8px; top:6px; color:#9aa3a3; font-size:13px; width:18px; height:18px}
+  .coach .coach-x:hover{color:#333}
+
+  ::-webkit-scrollbar{width:9px; height:9px}
+  ::-webkit-scrollbar-thumb{background:#c7d1d1; border-radius:6px;
+    border:2px solid transparent; background-clip:content-box}
+  ::-webkit-scrollbar-thumb:hover{background:#aab7b7; background-clip:content-box}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- 原生窗口框 -->
+  <div class="titlebar">
+    <div class="app-ico"></div>
+    <div class="t">极练记</div>
+    <div class="win">
+      <span>—</span><span>□</span><span class="close">✕</span>
+    </div>
+  </div>
+
+  <div class="body">
+    <!-- 左侧导航：新增第 4 个按钮「组」 -->
+    <aside class="nav">
+      <button class="nav-btn" data-view="timeline">
+        <span class="ico">
+          <svg viewBox="0 0 24 24"><path d="M12 4 3 9l9 5 9-5-9-5Z"/><path d="M3 15l9 5 9-5"/><path d="M3 12l9 5 9-5"/></svg>
+        </span>
+        <span>历史记录</span>
+      </button>
+      <button class="nav-btn" data-view="starred">
+        <span class="ico">
+          <svg viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8L12 3.6Z"/></svg>
+        </span>
+        <span>收藏夹</span>
+      </button>
+      <button class="nav-btn" data-view="search">
+        <span class="ico">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.2"/><path d="m20 20-3.6-3.6"/></svg>
+        </span>
+        <span>搜索</span>
+      </button>
+      <button class="nav-btn on" data-view="groups">
+        <span class="ico">
+          <svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>
+        </span>
+        <span>组</span>
+        <span class="badge" id="navGroupCount">0</span>
+      </button>
+    </aside>
+
+    <!-- 内容区 -->
+    <main class="content">
+      <!-- 分组视图（默认） -->
+      <section class="view on" id="view-groups">
+        <div class="view-head">
+          <h1>组</h1>
+          <div class="sub" id="groupSummary"></div>
+          <div class="spacer"></div>
+          <button class="primary-btn" id="newGroupBtn"><span class="plus">＋</span>新建组</button>
+        </div>
+        <div class="scroll" id="groupScroll"></div>
+      </section>
+
+      <!-- 历史记录视图（简化演示） -->
+      <section class="view" id="view-timeline">
+        <div class="view-head"><h1>历史记录</h1></div>
+        <div class="scroll" id="timelineScroll"></div>
+      </section>
+
+      <!-- 收藏夹视图（简化演示） -->
+      <section class="view" id="view-starred">
+        <div class="view-head"><h1>收藏夹</h1></div>
+        <div class="scroll" id="starredScroll"></div>
+      </section>
+
+      <!-- 搜索视图（简化演示） -->
+      <section class="view" id="view-search">
+        <div class="view-head">
+          <h1>搜索</h1>
+          <div class="spacer"></div>
+          <input class="field" id="searchInput" placeholder="搜索笔记本名称或 PDF 文件名…" style="max-width:320px">
+        </div>
+        <div class="scroll" id="searchScroll"></div>
+      </section>
+
+      <button class="fab" id="fab" title="新建笔记本">＋</button>
+    </main>
+  </div>
+</div>
+
+<!-- 三点菜单 -->
+<div class="menu" id="cardMenu"></div>
+<!-- 组菜单 -->
+<div class="menu" id="groupMenu"></div>
+
+<!-- 选择器弹窗：把笔记本加入某个组 -->
+<div class="overlay" id="pickOverlay">
+  <div class="dialog">
+    <div class="dlg-head">
+      <span>添加到「<span id="pickTitle">组名</span>」</span>
+      <button class="x" id="pickClose">✕</button>
+    </div>
+    <div class="dlg-body">
+      <input class="field pick-search" id="pickSearch" placeholder="搜索笔记本…">
+      <div class="pick-list" id="pickList"></div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn link" id="pickNewGroup">＋ 新建组</button>
+      <div class="spacer"></div>
+      <button class="btn" id="pickCancel">取消</button>
+      <button class="btn primary" id="pickOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 新建组弹窗 -->
+<div class="overlay" id="newGroupOverlay">
+  <div class="dialog" style="width:min(400px,92vw)">
+    <div class="dlg-head">
+      <span>新建组</span>
+      <button class="x" id="newGroupClose">✕</button>
+    </div>
+    <div class="dlg-body">
+      <input class="field" id="newGroupName" placeholder="组名称，例如「课程笔记」" maxlength="40">
+      <div style="font-size:11.5px;color:#999;margin-top:8px">组用于把散落的笔记本归到一起，一个笔记本可以属于多个组。</div>
+    </div>
+    <div class="dlg-foot">
+      <div class="spacer"></div>
+      <button class="btn" id="newGroupCancel">取消</button>
+      <button class="btn primary" id="newGroupOk">创建</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="coach" id="coach">
+  <button class="coach-x" id="coachClose">✕</button>
+  <h4><span></span>演示步骤</h4>
+  <ol>
+    <li>启动即停在 <b>组</b> 页（左栏第 4 个按钮）</li>
+    <li>点组标题右边的 <kbd>＋</kbd> → 勾选笔记本加进组</li>
+    <li>点笔记本卡片的 <kbd>⋯</kbd> → <b>添加到组</b> 子菜单</li>
+    <li>子菜单里 <kbd>＋ 新建组…</kbd> 可以边建边加</li>
+    <li>点 <kbd>新建组</kbd> 按钮创建一个空组</li>
+  </ol>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const $  = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
+  const esc = s => String(s).replace(/[&<>"]/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ==================================================================
+  // 数据（模拟）
+  // ==================================================================
+  const state = {
+    groups: [
+      { id: 'g1', name: '课程笔记', collapsed: false, notebooks: ['n1', 'n3'] },
+      { id: 'g2', name: '考研资料', collapsed: false, notebooks: ['n2'] },
+      { id: 'g3', name: '待整理', collapsed: false, notebooks: [] }
+    ],
+    notebooks: [
+      { id: 'n1', name: '无标题', date: 'Dec 7, 1:18 PM', type: 'paged', starred: false },
+      { id: 'n2', name: '高等数学 · 第 3 章', date: 'Dec 6, 9:02 PM', type: 'pdf', starred: true,
+        pdf: '高等数学.pdf' },
+      { id: 'n3', name: '英语单词本', date: 'Dec 5, 8:41 PM', type: 'edgeless', starred: false },
+      { id: 'n4', name: '考研数学真题', date: 'Dec 4, 7:30 PM', type: 'pdf', starred: true,
+        pdf: '数学真题.pdf' },
+      { id: 'n5', name: '课堂随手记', date: 'Dec 3, 6:12 PM', type: 'paged', starred: false },
+      { id: 'n6', name: '线性代数笔记', date: 'Dec 1, 3:22 PM', type: 'paged', starred: false }
+    ]
+  };
+
+  const TYPE_LABEL = { pdf: 'PDF', paged: '分页笔记', edgeless: '无限画布' };
+
+  // ==================================================================
+  // 工具
+  // ==================================================================
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('on'), 1900);
+  }
+
+  const nbById = id => state.notebooks.find(n => n.id === id);
+  const groupById = id => state.groups.find(g => g.id === id);
+  const groupsOf = nbId => state.groups.filter(g => g.notebooks.includes(nbId));
+
+  // ==================================================================
+  // 渲染
+  // ==================================================================
+  function cardHTML(nb) {
+    let thumb = '';
+    if (nb.type === 'pdf') {
+      thumb = '<div class="ln w70"></div><div class="ln"></div><div class="ln w45"></div>';
+    }
+    return '' +
+      '<div class="card" data-id="' + nb.id + '">' +
+        '<div class="thumb ' + nb.type + '">' + thumb + '</div>' +
+        (nb.starred ? '<div class="star">★</div>' : '') +
+        '<div class="cname" title="' + esc(nb.name) + '">' + esc(nb.name) + '</div>' +
+        '<div class="cdate">' + esc(nb.date) + '</div>' +
+        '<div class="ctype ' + nb.type + '">' + TYPE_LABEL[nb.type] + '</div>' +
+        '<button class="dots" data-menu="' + nb.id + '" title="更多">⋯</button>' +
+      '</div>';
+  }
+
+  function renderGroups() {
+    const wrap = $('#groupScroll');
+    if (!state.groups.length) {
+      wrap.innerHTML =
+        '<div class="empty"><span class="big">▦</span>' +
+        '还没有组<br><span class="sub">点右上角「＋ 新建组」创建第一个组</span></div>';
+    } else {
+      wrap.innerHTML = state.groups.map(g => {
+        const items = g.notebooks.map(id => nbById(id)).filter(Boolean);
+        const body = items.length
+          ? items.map(cardHTML).join('')
+          : '<div style="width:100%;padding:14px 2px;color:#999;font-size:12.5px">' +
+            '这个组还是空的 —— 点上面的 ＋ 把笔记本加进来</div>';
+        return '' +
+          '<div class="group' + (g.collapsed ? ' collapsed' : '') + '" data-group="' + g.id + '">' +
+            '<div class="group-head">' +
+              '<button class="chev" data-toggle="' + g.id + '" title="折叠/展开">▼</button>' +
+              '<span class="ficon">' +
+                '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.4h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>' +
+              '</span>' +
+              '<span class="gname">' + esc(g.name) + '</span>' +
+              '<span class="gcount">' + items.length + ' 个笔记本</span>' +
+              '<span class="spacer"></span>' +
+              '<button class="icon-btn" data-add="' + g.id + '" title="把笔记本加进这个组">＋</button>' +
+              '<button class="icon-btn" data-gmenu="' + g.id + '" title="组菜单">⋯</button>' +
+            '</div>' +
+            '<div class="group-body">' + body + '</div>' +
+          '</div>';
+      }).join('');
+    }
+
+    // 概览文字
+    const assigned = state.groups.reduce((n, g) => n + g.notebooks.length, 0);
+    $('#groupSummary').textContent = state.groups.length
+      ? state.groups.length + ' 个组 · ' + assigned + ' 次归类'
+      : '';
+    $('#navGroupCount').textContent = state.groups.length;
+  }
+
+  function renderTimeline() {
+    const wrap = $('#timelineScroll');
+    const groups = [['这个月', state.notebooks.slice(0, 3)], ['上个月', state.notebooks.slice(3)]];
+    wrap.innerHTML = groups.map(([title, list]) =>
+      '<div style="margin-bottom:20px">' +
+        '<div style="font-size:11.5px;font-weight:700;color:#666;margin:0 0 12px;display:inline-block;' +
+          'border-bottom:1px solid #e0e0e0;padding-bottom:2px">' + title + '</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:14px">' +
+          list.map(cardHTML).join('') +
+        '</div>' +
+      '</div>'
+    ).join('');
+  }
+
+  function renderStarred() {
+    const wrap = $('#starredScroll');
+    const list = state.notebooks.filter(n => n.starred);
+    wrap.innerHTML = list.length
+      ? '<div style="display:flex;flex-wrap:wrap;gap:14px">' + list.map(cardHTML).join('') + '</div>'
+      : '<div class="empty"><span class="big">★</span>还没有收藏的笔记本</div>';
+  }
+
+  function renderSearch(q) {
+    const wrap = $('#searchScroll');
+    const query = (q || '').trim().toLowerCase();
+    const list = state.notebooks.filter(n =>
+      !query || n.name.toLowerCase().includes(query) ||
+      (n.pdf || '').toLowerCase().includes(query));
+    wrap.innerHTML = list.length
+      ? '<div style="display:flex;flex-wrap:wrap;gap:14px">' + list.map(cardHTML).join('') + '</div>'
+      : '<div class="empty"><span class="big">🔍</span>没有匹配的笔记本</div>';
+  }
+
+  function renderAll() {
+    renderGroups();
+    renderTimeline();
+    renderStarred();
+    renderSearch($('#searchInput').value);
+  }
+
+  // ==================================================================
+  // 左侧导航切换（组是默认页）
+  // ==================================================================
+  function switchView(view) {
+    $$('.nav-btn').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+    $$('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + view));
+  }
+  $$('.nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  // ==================================================================
+  // 菜单（模拟 QMenu：卡片三点菜单 / 组菜单）
+  // ==================================================================
+  let openMenu = null;
+  function closeMenus() {
+    $$('.menu').forEach(m => m.classList.remove('on'));
+    openMenu = null;
+  }
+  document.addEventListener('mousedown', e => {
+    if (!e.target.closest('.menu') && !e.target.closest('[data-menu]') &&
+        !e.target.closest('[data-gmenu]')) {
+      closeMenus();
+    }
+  });
+  window.addEventListener('resize', closeMenus);
+
+  /** 渲染一张卡片的三点菜单（含「添加到组」子菜单） */
+  function showCardMenu(nbId, x, y) {
+    closeMenus();
+    const nb = nbById(nbId);
+    if (!nb) return;
+    const myGroups = groupsOf(nbId);
+
+    const groupItems = state.groups.map(g => {
+      const inside = myGroups.some(mg => mg.id === g.id);
+      return '<div class="item" data-addgroup="' + g.id + '" data-nb="' + nbId + '">' +
+        '<span class="tick">' + (inside ? '✓' : '') + '</span>' +
+        '<span>' + esc(g.name) + '</span>' +
+        '<span class="car">' + (inside ? '' : '') + '</span></div>';
+    }).join('');
+
+    $('#cardMenu').innerHTML =
+      '<div class="item" data-star="' + nbId + '">' +
+        '<span class="tick"></span>' + (nb.starred ? '取消收藏' : '收藏') + '</div>' +
+      '<div class="sep"></div>' +
+      '<div class="item" data-submenu="1" data-nb="' + nbId + '">' +
+        '<span class="tick"></span>添加到组<span class="car">▸</span></div>' +
+      '<div class="menu" id="groupSubMenu" style="position:static;display:none;box-shadow:none;' +
+        'border:none;background:#f7f8f9;margin:2px 0;padding:4px">' +
+        (state.groups.length
+          ? groupItems
+          : '<div class="item" style="color:#999">还没有组</div>') +
+        '<div class="sep"></div>' +
+        '<div class="item" data-newgroupfor="' + nbId + '">' +
+          '<span class="tick"></span>＋ 新建组…</div>' +
+      '</div>' +
+      '<div class="sep"></div>' +
+      '<div class="item" data-rename="' + nbId + '"><span class="tick"></span>重命名</div>' +
+      '<div class="item" data-dupe="' + nbId + '"><span class="tick"></span>克隆</div>' +
+      '<div class="item" data-export="' + nbId + '"><span class="tick"></span>导出<span class="car">▸</span></div>' +
+      '<div class="sep"></div>' +
+      '<div class="item" data-show="' + nbId + '"><span class="tick"></span>在文件管理器里展示</div>' +
+      '<div class="sep"></div>' +
+      '<div class="item danger" data-del="' + nbId + '"><span class="tick"></span>删除</div>';
+
+    const menu = $('#cardMenu');
+    menu.classList.add('on');
+    positionMenu(menu, x, y);
+    openMenu = menu;
+  }
+
+  /** 组的 ⋮ 菜单 */
+  function showGroupMenu(gid, x, y) {
+    closeMenus();
+    const g = groupById(gid);
+    if (!g) return;
+    $('#groupMenu').innerHTML =
+      '<div class="item" data-renamegroup="' + gid + '"><span class="tick"></span>重命名组</div>' +
+      '<div class="item" data-addgroupfrom="' + gid + '"><span class="tick"></span>添加笔记本…</div>' +
+      '<div class="sep"></div>' +
+      '<div class="item danger" data-delgroup="' + gid + '"><span class="tick"></span>删除组</div>';
+    const menu = $('#groupMenu');
+    menu.classList.add('on');
+    positionMenu(menu, x, y);
+    openMenu = menu;
+  }
+
+  function positionMenu(menu, x, y) {
+    const r = menu.getBoundingClientRect();
+    let left = x, top = y;
+    if (left + r.width > window.innerWidth - 8) left = Math.max(8, x - r.width);
+    if (top + r.height > window.innerHeight - 8) top = Math.max(8, y - r.height);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  // 菜单里的点击分发
+  document.addEventListener('click', e => {
+    const addgroup = e.target.closest('[data-addgroup]');
+    if (addgroup) {
+      const gid = addgroup.dataset.addgroup;
+      const nbId = addgroup.dataset.nb;
+      toggleMembership(nbId, gid);
+      closeMenus();
+      return;
+    }
+    const newgroupfor = e.target.closest('[data-newgroupfor]');
+    if (newgroupfor) {
+      closeMenus();
+      pendingNbId = newgroupfor.dataset.newgroupfor;
+      openNewGroupDialog();
+      return;
+    }
+    const sub = e.target.closest('[data-submenu]');
+    if (sub) {
+      const sm = $('#groupSubMenu');
+      const open = sm.style.display !== 'none';
+      sm.style.display = open ? 'none' : 'block';
+      return;
+    }
+    const star = e.target.closest('[data-star]');
+    if (star) {
+      const nb = nbById(star.dataset.star);
+      nb.starred = !nb.starred;
+      closeMenus();
+      renderAll();
+      toast(nb.starred ? '已收藏「' + nb.name + '」' : '已取消收藏');
+      return;
+    }
+    const renamegroup = e.target.closest('[data-renamegroup]');
+    if (renamegroup) {
+      const g = groupById(renamegroup.dataset.renamegroup);
+      closeMenus();
+      const name = prompt('重命名组', g.name);
+      if (name) { g.name = name; renderAll(); toast('已重命名'); }
+      return;
+    }
+    const addgroupfrom = e.target.closest('[data-addgroupfrom]');
+    if (addgroupfrom) {
+      closeMenus();
+      openPicker(addgroupfrom.dataset.addgroupfrom);
+      return;
+    }
+    const delgroup = e.target.closest('[data-delgroup]');
+    if (delgroup) {
+      const g = groupById(delgroup.dataset.delgroup);
+      closeMenus();
+      if (confirm('删除组「' + g.name + '」？组里的笔记本不会被删除。')) {
+        state.groups = state.groups.filter(x => x.id !== g.id);
+        renderAll();
+        toast('已删除组「' + g.name + '」');
+      }
+      return;
+    }
+    const rename = e.target.closest('[data-rename]');
+    if (rename) {
+      const nb = nbById(rename.dataset.rename);
+      closeMenus();
+      const name = prompt('重命名笔记本', nb.name);
+      if (name) { nb.name = name; renderAll(); toast('已重命名'); }
+      return;
+    }
+    const dupe = e.target.closest('[data-dupe]');
+    if (dupe) {
+      const nb = nbById(dupe.dataset.dupe);
+      closeMenus();
+      const copy = Object.assign({}, nb, { id: 'n' + Date.now(), name: nb.name + ' 副本' });
+      state.notebooks.push(copy);
+      renderAll();
+      toast('已克隆「' + nb.name + '」');
+      return;
+    }
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      const nb = nbById(del.dataset.del);
+      closeMenus();
+      if (confirm('删除「' + nb.name + '」？')) {
+        state.notebooks = state.notebooks.filter(x => x.id !== nb.id);
+        state.groups.forEach(g => g.notebooks = g.notebooks.filter(id => id !== nb.id));
+        renderAll();
+        toast('已删除');
+      }
+      return;
+    }
+    const show = e.target.closest('[data-show]');
+    if (show) { closeMenus(); toast('在文件管理器里展示'); return; }
+    const exp = e.target.closest('[data-export]');
+    if (exp) { closeMenus(); toast('导出…'); return; }
+  });
+
+  // 三点菜单按钮
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-menu]');
+    if (btn) {
+      e.stopPropagation();
+      const r = btn.getBoundingClientRect();
+      showCardMenu(btn.dataset.menu, r.right - 196, r.bottom + 4);
+      return;
+    }
+    const gbtn = e.target.closest('[data-gmenu]');
+    if (gbtn) {
+      e.stopPropagation();
+      const r = gbtn.getBoundingClientRect();
+      showGroupMenu(gbtn.dataset.gmenu, r.right - 196, r.bottom + 4);
+    }
+  });
+
+  // ==================================================================
+  // 分组成员关系
+  // ==================================================================
+  function toggleMembership(nbId, gid) {
+    const g = groupById(gid);
+    const nb = nbById(nbId);
+    if (!g || !nb) return;
+    const i = g.notebooks.indexOf(nbId);
+    if (i >= 0) {
+      g.notebooks.splice(i, 1);
+      toast('已从「' + g.name + '」移除');
+    } else {
+      g.notebooks.push(nbId);
+      toast('已添加到「' + g.name + '」');
+    }
+    renderAll();
+  }
+
+  // ==================================================================
+  // 选择器弹窗：把笔记本加进组
+  // ==================================================================
+  let pickGroupId = null;
+  let pickSelection = new Set();
+
+  function openPicker(gid) {
+    pickGroupId = gid;
+    pickSelection = new Set(groupById(gid).notebooks);
+    $('#pickTitle').textContent = groupById(gid).name;
+    $('#pickSearch').value = '';
+    renderPickList();
+    $('#pickOverlay').classList.add('on');
+    setTimeout(() => $('#pickSearch').focus(), 30);
+  }
+  function closePicker() { $('#pickOverlay').classList.remove('on'); }
+
+  function renderPickList() {
+    const q = $('#pickSearch').value.trim().toLowerCase();
+    const list = state.notebooks.filter(n => !q || n.name.toLowerCase().includes(q));
+    $('#pickList').innerHTML = list.length ? list.map(n => {
+      const gs = groupsOf(n.id);
+      const grp = gs.length
+        ? '<span class="grp">已加入：' + esc(gs.map(g => g.name).join('、')) + '</span>'
+        : '';
+      return '<div class="pick-row' + (pickSelection.has(n.id) ? ' on' : '') + '" data-pick="' + n.id + '">' +
+        '<div class="mini ' + n.type + '"></div>' +
+        '<div class="meta"><div class="n">' + esc(n.name) + '</div>' +
+        '<div class="d">' + esc(n.date) + (grp ? ' · ' + grp : '') + '</div></div>' +
+        '<div class="check">' + (pickSelection.has(n.id) ? '✓' : '') + '</div>' +
+      '</div>';
+    }).join('') : '<div class="empty" style="padding:26px">没有匹配的笔记本</div>';
+  }
+
+  $('#pickList').addEventListener('click', e => {
+    const row = e.target.closest('[data-pick]');
+    if (!row) return;
+    const id = row.dataset.pick;
+    if (pickSelection.has(id)) pickSelection.delete(id); else pickSelection.add(id);
+    renderPickList();
+  });
+  $('#pickSearch').addEventListener('input', renderPickList);
+  $('#pickCancel').addEventListener('click', closePicker);
+  $('#pickClose').addEventListener('click', closePicker);
+  $('#pickOverlay').addEventListener('mousedown', e => {
+    if (e.target === $('#pickOverlay')) closePicker();
+  });
+  $('#pickOk').addEventListener('click', () => {
+    const g = groupById(pickGroupId);
+    g.notebooks = Array.from(pickSelection);
+    closePicker();
+    renderAll();
+    toast('「' + g.name + '」已更新');
+  });
+  $('#pickNewGroup').addEventListener('click', () => {
+    closePicker();
+    pendingNbId = null;
+    openNewGroupDialog();
+  });
+
+  // ==================================================================
+  // 新建组
+  // ==================================================================
+  let pendingNbId = null;   // 新建后自动把这个笔记本加进去
+
+  function openNewGroupDialog() {
+    $('#newGroupName').value = '';
+    $('#newGroupOverlay').classList.add('on');
+    setTimeout(() => $('#newGroupName').focus(), 30);
+  }
+  function closeNewGroupDialog() { $('#newGroupOverlay').classList.remove('on'); }
+
+  $('#newGroupBtn').addEventListener('click', () => { pendingNbId = null; openNewGroupDialog(); });
+  $('#newGroupCancel').addEventListener('click', closeNewGroupDialog);
+  $('#newGroupClose').addEventListener('click', closeNewGroupDialog);
+  $('#newGroupOverlay').addEventListener('mousedown', e => {
+    if (e.target === $('#newGroupOverlay')) closeNewGroupDialog();
+  });
+  $('#newGroupOk').addEventListener('click', createGroup);
+  $('#newGroupName').addEventListener('keydown', e => {
+    if (e.key === 'Enter') createGroup();
+  });
+
+  function createGroup() {
+    const name = $('#newGroupName').value.trim();
+    if (!name) { toast('请输入组名称'); return; }
+    if (state.groups.some(g => g.name === name)) { toast('同名组已存在'); return; }
+    const g = { id: 'g' + Date.now(), name: name, collapsed: false, notebooks: [] };
+    if (pendingNbId) g.notebooks.push(pendingNbId);
+    state.groups.push(g);
+    pendingNbId = null;
+    closeNewGroupDialog();
+    renderAll();
+    switchView('groups');
+    toast('已创建组「' + name + '」');
+  }
+
+  // ==================================================================
+  // 组头部的 ＋ 按钮 / 折叠
+  // ==================================================================
+  document.addEventListener('click', e => {
+    const add = e.target.closest('[data-add]');
+    if (add) {
+      const gid = add.dataset.add;
+      const r = add.getBoundingClientRect();
+      openPicker(gid);
+      return;
+    }
+    const tog = e.target.closest('[data-toggle]');
+    if (tog) {
+      const g = groupById(tog.dataset.toggle);
+      g.collapsed = !g.collapsed;
+      renderGroups();
+    }
+  });
+
+  // 卡片点击 → 选中
+  document.addEventListener('click', e => {
+    const card = e.target.closest('.card');
+    if (!card) return;
+    if (e.target.closest('.dots')) return;
+    $$('.card.sel').forEach(c => c.classList.remove('sel'));
+    card.classList.add('sel');
+  });
+
+  // 搜索
+  $('#searchInput').addEventListener('input', e => renderSearch(e.target.value));
+
+  // FAB
+  $('#fab').addEventListener('click', () => {
+    const nb = {
+      id: 'n' + Date.now(),
+      name: '无标题',
+      date: 'Just now',
+      type: 'paged',
+      starred: false
+    };
+    state.notebooks.unshift(nb);
+    renderAll();
+    toast('已新建笔记本');
+  });
+
+  // 指引关闭
+  $('#coachClose').addEventListener('click', () => $('#coach').classList.add('hidden'));
+
+  // 键盘：Esc 关弹窗
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      closeMenus();
+      closePicker();
+      closeNewGroupDialog();
+    }
+  });
+
+  // ==================================================================
+  // 启动：默认停在「组」
+  // ==================================================================
+  renderAll();
+  switchView('groups');
+})();
+</script>
+</body>
+</html>
