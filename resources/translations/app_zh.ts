@@ -6140,6 +6140,14 @@ The + and - buttons keep working</source>
         <translation type="unfinished">搜索笔记本…</translation>
     </message>
     <message>
+        <source>Ungrouped only</source>
+        <translation type="unfinished">只看未分组</translation>
+    </message>
+    <message>
+        <source>Show only notebooks that do not belong to any group yet</source>
+        <translation type="unfinished">只显示还没有归入任何组的笔记本</translation>
+    </message>
+    <message>
         <source>+ New Group</source>
         <translation type="unfinished">+ 新建组</translation>
     </message>

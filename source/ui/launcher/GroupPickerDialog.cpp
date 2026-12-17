@@ -73,7 +73,10 @@ void GroupPickerDialog::setupUi()
     headerLayout->addWidget(m_closeButton);
     mainLayout->addLayout(headerLayout);
     
-    // === Search Input ===
+    // === Search Input + Ungrouped-only filter ===
+    auto* searchRow = new QHBoxLayout();
+    searchRow->setSpacing(8);
+    
     m_searchInput = new QLineEdit(this);
     m_searchInput->setPlaceholderText(tr("Search notebooks..."));
     m_searchInput->setFixedHeight(SEARCH_HEIGHT);
@@ -85,7 +88,22 @@ void GroupPickerDialog::setupUi()
     
     connect(m_searchInput, &QLineEdit::textChanged,
             this, &GroupPickerDialog::onSearchTextChanged);
-    mainLayout->addWidget(m_searchInput);
+    
+    // A toggle that narrows the list to the notebooks that are not filed
+    // anywhere yet - the ones the "Ungrouped" bucket shows.
+    m_ungroupedOnlyButton = new QPushButton(tr("Ungrouped only"), this);
+    m_ungroupedOnlyButton->setFixedHeight(SEARCH_HEIGHT);
+    m_ungroupedOnlyButton->setCheckable(true);
+    m_ungroupedOnlyButton->setChecked(false);
+    m_ungroupedOnlyButton->setCursor(Qt::PointingHandCursor);
+    m_ungroupedOnlyButton->setToolTip(
+        tr("Show only notebooks that do not belong to any group yet"));
+    connect(m_ungroupedOnlyButton, &QPushButton::toggled,
+            this, &GroupPickerDialog::onUngroupedOnlyToggled);
+    
+    searchRow->addWidget(m_searchInput, 1);
+    searchRow->addWidget(m_ungroupedOnlyButton);
+    mainLayout->addLayout(searchRow);
     
     // === Notebook List ===
     m_notebookList = new QListWidget(this);
@@ -224,6 +242,32 @@ void GroupPickerDialog::applyTheme()
     m_newGroupButton->setStyleSheet(buttonStyle);
     m_cancelButton->setStyleSheet(buttonStyle);
     
+    // The "Ungrouped only" toggle is a filter, so it reads as highlighted
+    // while it is engaged.
+    m_ungroupedOnlyButton->setStyleSheet(QString(
+        "QPushButton {"
+        "  background-color: %1;"
+        "  color: %2;"
+        "  border: 1px solid %3;"
+        "  border-radius: 8px;"
+        "  padding: 8px 14px;"
+        "  font-size: 13px;"
+        "}"
+        "QPushButton:hover {"
+        "  background-color: %4;"
+        "}"
+        "QPushButton:checked {"
+        "  background-color: %5;"
+        "  color: #ffffff;"
+        "  border-color: %5;"
+        "  font-weight: bold;"
+        "}"
+    ).arg(ThemeColors::backgroundAlt(m_darkMode).name(),
+          textColor.name(),
+          borderColor.name(),
+          hoverColor.name(),
+          accentColor.name()));
+    
     // The OK button is the primary action - accent colored.
     m_okButton->setStyleSheet(QString(
         "QPushButton {"
@@ -259,12 +303,9 @@ void GroupPickerDialog::setDarkMode(bool dark)
         m_darkMode = dark;
         applyTheme();
         
-        // Repopulate to update the row text colors
-        const QString currentFilter = m_searchInput->text();
+        // Repopulate to update the row text colors. populateNotebooks()
+        // re-applies the active search text and the Ungrouped-only filter.
         populateNotebooks();
-        if (!currentFilter.isEmpty()) {
-            filterNotebooks(currentFilter);
-        }
     }
 }
 
@@ -367,6 +408,13 @@ void GroupPickerDialog::populateNotebooks()
     
     m_notebookList->clear();
     m_visiblePaths.clear();
+    m_ungroupedPaths.clear();
+    
+    // Remember which notebooks are not filed anywhere yet, so the
+    // "Ungrouped only" filter can narrow the list to them.
+    for (const NotebookInfo& info : lib->ungroupedNotebooks()) {
+        m_ungroupedPaths.insert(info.bundlePath);
+    }
     
     // Every notebook the library tracks can be a group member.
     const QList<NotebookInfo> notebooks = lib->recentNotebooks();
@@ -386,6 +434,9 @@ void GroupPickerDialog::populateNotebooks()
     
     // Apply the check marks now that the rows exist.
     updateRowAppearance();
+    
+    // Re-apply the active filters to the fresh rows.
+    applyFilters();
 }
 
 void GroupPickerDialog::filterNotebooks(const QString& text)
@@ -398,20 +449,37 @@ void GroupPickerDialog::filterNotebooks(const QString& text)
             continue;  // Leave headers alone
         }
         
+        const QString path = item->data(Qt::UserRole).toString();
+        
         // Match against the clean name and the bundle path, not the
         // decorated row text (which carries a check mark prefix).
         const QString firstLine = item->data(Qt::UserRole + 2).toString();
-        const QString path = item->data(Qt::UserRole).toString();
-        const bool matches = filter.isEmpty()
-                             || firstLine.toLower().contains(filter)
-                             || path.toLower().contains(filter);
-        item->setHidden(!matches);
+        const bool matchesText = filter.isEmpty()
+                                 || firstLine.toLower().contains(filter)
+                                 || path.toLower().contains(filter);
+        
+        // The "Ungrouped only" filter keeps the notebooks that are not
+        // filed anywhere yet.
+        const bool matchesGroup = !m_ungroupedOnly || m_ungroupedPaths.contains(path);
+        
+        item->setHidden(!(matchesText && matchesGroup));
     }
+}
+
+void GroupPickerDialog::applyFilters()
+{
+    filterNotebooks(m_searchInput->text());
 }
 
 void GroupPickerDialog::onSearchTextChanged(const QString& text)
 {
     filterNotebooks(text);
+}
+
+void GroupPickerDialog::onUngroupedOnlyToggled(bool checked)
+{
+    m_ungroupedOnly = checked;
+    applyFilters();
 }
 
 void GroupPickerDialog::onNotebookClicked(QListWidgetItem* item)

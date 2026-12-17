@@ -260,6 +260,14 @@
 
   /* 选择器里的笔记本列表 */
   .pick-search{margin-bottom:8px}
+  .pick-filter-row{display:flex; gap:8px; align-items:center; margin-bottom:8px}
+  .pick-filter-row .field{flex:1; margin-bottom:0}
+  .filter-toggle{
+    height:36px; padding:0 12px; border-radius:8px; font-size:12.5px; white-space:nowrap;
+    background:#fff; border:1px solid #ccd6d6; color:#4b5563; flex:0 0 auto;
+  }
+  .filter-toggle:hover{background:#f1f5f5}
+  .filter-toggle.on{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
   .pick-list{display:flex; flex-direction:column; gap:2px}
   .pick-row{
     display:flex; align-items:center; gap:10px; padding:7px 8px;
@@ -423,7 +431,10 @@
       <button class="x" id="pickClose">✕</button>
     </div>
     <div class="dlg-body">
-      <input class="field pick-search" id="pickSearch" placeholder="搜索笔记本…">
+      <div class="pick-filter-row">
+        <input class="field" id="pickSearch" placeholder="搜索笔记本…">
+        <button class="filter-toggle" id="pickUngroupedOnly" title="只显示还没有归入任何组的笔记本">只看未分组</button>
+      </div>
       <div class="pick-list" id="pickList"></div>
     </div>
     <div class="dlg-foot">
@@ -463,6 +474,7 @@
     <li>启动即停在 <b>组</b> 页（左栏第 4 个按钮）</li>
     <li>最上面是 <b>未分组</b> —— 还没进任何组的笔记本</li>
     <li>点组标题右边的 <kbd>＋</kbd> → 勾选笔记本加进组</li>
+    <li>弹窗里有 <b>只看未分组</b> 开关，一键筛出没归类的</li>
     <li>点笔记本卡片的 <kbd>⋯</kbd> → <b>添加到组</b> 子菜单</li>
     <li>子菜单里 <kbd>＋ 新建组…</kbd> 可以边建边加</li>
     <li>取消勾选最后一个组 → 笔记本回到「未分组」</li>
@@ -876,12 +888,16 @@
   // ==================================================================
   let pickGroupId = null;
   let pickSelection = new Set();
+  let pickUngroupedOnly = false;
 
   function openPicker(gid) {
     pickGroupId = gid;
     pickSelection = new Set(groupById(gid).notebooks);
     $('#pickTitle').textContent = groupById(gid).name;
     $('#pickSearch').value = '';
+    // 每次打开都重置筛选开关
+    pickUngroupedOnly = false;
+    $('#pickUngroupedOnly').classList.remove('on');
     renderPickList();
     $('#pickOverlay').classList.add('on');
     setTimeout(() => $('#pickSearch').focus(), 30);
@@ -890,7 +906,15 @@
 
   function renderPickList() {
     const q = $('#pickSearch').value.trim().toLowerCase();
-    const list = state.notebooks.filter(n => !q || n.name.toLowerCase().includes(q));
+    // 未分组 = 不在任何组里的笔记本
+    const ungroupedIds = new Set(
+      state.notebooks.filter(n => groupsOf(n.id).length === 0).map(n => n.id));
+
+    const list = state.notebooks.filter(n => {
+      if (q && !n.name.toLowerCase().includes(q)) return false;
+      if (pickUngroupedOnly && !ungroupedIds.has(n.id)) return false;
+      return true;
+    });
     $('#pickList').innerHTML = list.length ? list.map(n => {
       const gs = groupsOf(n.id);
       // 不在任何组里的笔记本显示为「未分组」
@@ -905,6 +929,12 @@
       '</div>';
     }).join('') : '<div class="empty" style="padding:26px">没有匹配的笔记本</div>';
   }
+
+  $('#pickUngroupedOnly').addEventListener('click', () => {
+    pickUngroupedOnly = !pickUngroupedOnly;
+    $('#pickUngroupedOnly').classList.toggle('on', pickUngroupedOnly);
+    renderPickList();
+  });
 
   $('#pickList').addEventListener('click', e => {
     const row = e.target.closest('[data-pick]');

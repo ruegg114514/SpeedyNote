@@ -71,6 +71,7 @@ private slots:
     void onSearchTextChanged(const QString& text);
     void onNotebookClicked(QListWidgetItem* item);
     void onCreateGroupClicked();
+    void onUngroupedOnlyToggled(bool checked);
     
 private:
     void setupUi();
@@ -78,6 +79,11 @@ private:
     void populateNotebooks();
     void filterNotebooks(const QString& text);
     void updateRowAppearance();
+    
+    /**
+     * @brief Re-apply the search text and the Ungrouped-only filter.
+     */
+    void applyFilters();
     
     /**
      * @brief Create a list row for one notebook.
@@ -88,6 +94,7 @@ private:
     QLabel* m_titleLabel = nullptr;
     QPushButton* m_closeButton = nullptr;
     QLineEdit* m_searchInput = nullptr;
+    QPushButton* m_ungroupedOnlyButton = nullptr;  ///< Toggle: only unfiled notebooks
     QListWidget* m_notebookList = nullptr;
     QPushButton* m_newGroupButton = nullptr;
     QPushButton* m_cancelButton = nullptr;
@@ -98,6 +105,8 @@ private:
     QString m_groupName;
     QSet<QString> m_selectedPaths;  ///< Bundle paths the user has checked
     QSet<QString> m_visiblePaths;   ///< Bundle paths currently shown (after filter)
+    QSet<QString> m_ungroupedPaths; ///< Bundle paths that belong to no group
+    bool m_ungroupedOnly = false;   ///< Whether the Ungrouped-only filter is on
     bool m_darkMode = false;
     
     // Item type markers (stored in Qt::UserRole + 1)
